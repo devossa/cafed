@@ -3,7 +3,6 @@
 
 #include "helpers.c"
 #include <arpa/inet.h>
-#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -108,32 +107,31 @@ int main(void) {
         break;
     }
 
-    int index_html = open("index.html", O_RDONLY);
-    if (index_html == -1) {
-      fprintf(stdout, "Couldn't load the html file\n");
-      exit(1);
-    }
-
-    char head[128];
-    struct stat index_stat;
-    fstat(index_html, &index_stat);
-    int head_len = build_response_head(head, sizeof head, index_stat.st_size);
-
     printf("REQUEST SIZE: %lu\n", strlen(req));
-    // fwrite(req, 1, strlen(req), stdout);
-    // struct request r;
-    // memset(&r, 0, sizeof r);
-    // parse_request(req, &r);
+    // printf("%s\n", req);
+    struct request r;
+    memset(&r, 0, sizeof r);
+    parse_request(req, &r);
     putchar('\n');
+    struct response_file file = getFileFromPath(r.path);
+    struct response_h res = {.body_size = file.size,
+                             .status_code = 200,
+                             .content_type = (char*)get_mime(file.path)};
+    char head[128];
+    if (file.fd == -1) {
+      fprintf(stdout, "Couldn't load the file: %s\n", r.path);
+      res.status_code = 404;
+      // exit(1);
+    }
+    int head_len = build_response_head(head, sizeof head, res);
     send(client_socket, head, (size_t)head_len, 0);
-    // send(client_socket, html, strlen(html), 0);
-    sendfile(client_socket, index_html, NULL, MAXREQLEN);
+    if (res.status_code == 200) {
+      sendfile(client_socket, file.fd, NULL, MAXREQLEN);
+    }
     close(client_socket);
 
-    // printf("Client disconnected\n");
     printf("########################\n");
-    close(index_html);
-    // printf("\n");
+    close(file.fd);
   }
   close(sfd);
   return 0;
