@@ -1,1 +1,11 @@
-main
+# Ignore everything
+*
+
+# ...except files that have an extension
+!*.*
+*.out
+
+# ...and directories, so Git still looks inside them
+!*/
+
+!LISENCE
