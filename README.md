@@ -41,9 +41,9 @@ gcc99 main.c -o cafed
   - [x] `index.html` as a default for directories
 - [x] Set `Content-Type` from the file extension (html, css, js, png, jpg, txt…)
 - [ ] Correct status codes: `200`, `400`, `403`, `404`, `405`, `500`
-- [ ] Block path traversal (`/../../etc/passwd` must not work)
-- [ ] Stream files larger than the buffer (read and send in chunks)
-- [ ] Parse headers into a structure
+- [x] Block path traversal (`/../../etc/passwd` must not work)
+- [x] Stream files larger than the buffer (read and send in chunks)
+- [x] Parse headers into a structure
 - [ ] Handle requests that arrive split across several `read()` calls
   - [x] Kinda being handled right now but not really
 
@@ -81,7 +81,8 @@ gcc99 main.c -o cafed
 - [ ] CGI or FastCGI support
 - [ ] Gzip compression via zlib
 - [ ] TLS via OpenSSL or mbedTLS
-- [ ] Zero-copy file serving with `sendfile()`
+- [x] Zero-copy file serving with `sendfile()`
+  - [ ] Handle `SIGPIPE`
 - [ ] Virtual hosts based on the `Host` header
 
 ## Testing

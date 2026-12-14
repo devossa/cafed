@@ -17,7 +17,6 @@
 #include <time.h>
 #include <unistd.h>
 
-
 static int headers_complete(const char *buf, size_t len) {
   for (size_t i = 0; i + 3 < len; i++)
     if (memcmp(buf + i, "\r\n\r\n", 4) == 0)
@@ -95,13 +94,11 @@ int main(int argc, char **argv) {
     }
 
     printf("REQUEST SIZE: %lu\n", strlen(req));
-    // printf("%s\n", req);
     struct request r;
     memset(&r, 0, sizeof r);
     parse_request(req, &r);
     putchar('\n');
-    char full_path[MAXPATHLEN*2]; // not the best solution imo
-    // parse_path(r.path, parsed_path, MAXPATHLEN - strlen(args.root));
+    char full_path[MAXPATHLEN * 2]; // not the best solution imo
     snprintf(full_path, sizeof(full_path), "%s%s", args.root, r.path);
     struct response_file file = getFileFromPath(full_path);
 
@@ -117,7 +114,13 @@ int main(int argc, char **argv) {
     int head_len = build_response_head(head, sizeof head, res);
     send(client_socket, head, (size_t)head_len, 0);
     if (res.status_code == 200) {
-      sendfile(client_socket, file.fd, NULL, MAXRESLEN);
+      off_t sent = 0;
+
+      while (sent < file.size) {
+        if (sendfile(client_socket, file.fd, &sent, MAXRESLEN) <= 0) {
+          break;
+        }
+      }
     }
     close(client_socket);
 

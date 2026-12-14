@@ -8,6 +8,9 @@
 #include <sys/stat.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <unistd.h>
+
+#define MIN(a,b) (a)<(b) ? (a) : (b)
 
 struct request {
   char method[7];
@@ -51,7 +54,7 @@ int handle_args(int argc, char **argv, arguments *__args) {
   strcpy(__args->root, ROOT);
 
   if (argc < 2)
-    return -1;
+    return 0;
 
   char arg[MAXARGLEN];
   argv++; // skip the executable itself
@@ -113,6 +116,11 @@ struct response_file getFileFromPath(char *path) {
   struct response_file file = {.fd = -1, .path = "", .size = 0};
   if (strlen(path) > MAXPATHLEN) {
     fprintf(stderr, "Path too long: %s\n", path);
+    return file;
+  }
+
+  if (strstr(path, "..")!=NULL) {
+    fprintf(stderr, "../ not supported: %s\n", path);
     return file;
   }
 
