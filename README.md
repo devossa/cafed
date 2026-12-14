@@ -36,9 +36,9 @@ gcc99 main.c -o cafed
 
 - [x] Serve files from a root directory
   - [x] Default value of `static`
-  - [ ] Dynamically set the root directory location
+  - [x] Dynamically set the root directory location
 - [x] Map URL paths to file paths
-  - [ ] `index.html` as a default for directories
+  - [x] `index.html` as a default for directories
 - [x] Set `Content-Type` from the file extension (html, css, js, png, jpg, txt…)
 - [ ] Correct status codes: `200`, `400`, `403`, `404`, `405`, `500`
 - [ ] Block path traversal (`/../../etc/passwd` must not work)

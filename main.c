@@ -2,6 +2,7 @@
 // #define _POSIX_C_SOURCE 200809L
 
 #include "helpers.c"
+#include "lib/defaults.c"
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -16,17 +17,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PORT "6969"
-#define BACKLOG 2
-#define MAXREQLEN 16 * 1024
-
-// get sockaddr, IPv4 or IPv6:
-void *get_in_addr(struct sockaddr *sa) {
-  if (sa->sa_family == AF_INET) {
-    return &(((struct sockaddr_in *)sa)->sin_addr);
-  }
-  return &(((struct sockaddr_in6 *)sa)->sin6_addr);
-}
 
 static int headers_complete(const char *buf, size_t len) {
   for (size_t i = 0; i + 3 < len; i++)
@@ -35,7 +25,12 @@ static int headers_complete(const char *buf, size_t len) {
   return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+  arguments args;
+  if (handle_args(argc, argv, &args) == -1) {
+    exit(1);
+  }
+  printf("%s %s\n", args.root, args.port);
   struct addrinfo info;
   memset(&info, 0, sizeof info);  // make sure the struct is empty
   info.ai_family = AF_UNSPEC;     // don't care IPv4 or IPv6
@@ -47,26 +42,18 @@ int main(void) {
   // printf("%s\n", hostname);
   int status;
   struct addrinfo *servinfo; // will point to the results
-  if ((status = getaddrinfo(NULL, PORT, &info, &servinfo)) != 0) {
+  if ((status = getaddrinfo(NULL, args.port, &info, &servinfo)) != 0) {
     fprintf(stderr, "ERROR: %s\n", gai_strerror(status));
     exit(1);
   }
 
-  // while ((curr = servinfo->ai_next) != NULL) {
-  //   struct sockaddr_in *ipv4 = (struct sockaddr_in *)curr->ai_addr;
-  //   char ipaddress[INET_ADDRSTRLEN];
-  //   inet_ntop(AF_INET, &(ipv4->sin_addr), ipaddress, INET_ADDRSTRLEN);
-  //   printf("%s\n", ipaddress);
-  // }
-
-  //
   int sfd =
       socket(servinfo->ai_family, servinfo->ai_socktype, servinfo->ai_protocol);
   int yes = 1;
   setsockopt(sfd, SOL_SOCKET, SO_REUSEPORT, &yes, sizeof yes);
   int b = bind(sfd, servinfo->ai_addr, servinfo->ai_addrlen);
   if (b == -1) {
-    fprintf(stderr, "Couldn't bind to port %s\n", PORT);
+    fprintf(stderr, "Couldn't bind to port %s\n", args.port);
     perror("bind");
     exit(1);
   }
@@ -82,7 +69,7 @@ int main(void) {
   char ipaddress[INET_ADDRSTRLEN];
   struct sockaddr_in *ipv4 = (struct sockaddr_in *)servinfo->ai_addr;
   inet_ntop(AF_INET, &(ipv4->sin_addr), ipaddress, INET_ADDRSTRLEN);
-  printf("started listening on: %s:%s\n", ipaddress, PORT);
+  printf("started listening on: %s:%s\n", ipaddress, args.port);
   freeaddrinfo(servinfo); // not used anymore
 
   for (;;) {
@@ -113,10 +100,14 @@ int main(void) {
     memset(&r, 0, sizeof r);
     parse_request(req, &r);
     putchar('\n');
-    struct response_file file = getFileFromPath(r.path);
+    char full_path[MAXPATHLEN*2]; // not the best solution imo
+    // parse_path(r.path, parsed_path, MAXPATHLEN - strlen(args.root));
+    snprintf(full_path, sizeof(full_path), "%s%s", args.root, r.path);
+    struct response_file file = getFileFromPath(full_path);
+
     struct response_h res = {.body_size = file.size,
                              .status_code = 200,
-                             .content_type = (char*)get_mime(file.path)};
+                             .content_type = (char *)get_mime(file.path)};
     char head[128];
     if (file.fd == -1) {
       fprintf(stdout, "Couldn't load the file: %s\n", r.path);
@@ -126,7 +117,7 @@ int main(void) {
     int head_len = build_response_head(head, sizeof head, res);
     send(client_socket, head, (size_t)head_len, 0);
     if (res.status_code == 200) {
-      sendfile(client_socket, file.fd, NULL, MAXREQLEN);
+      sendfile(client_socket, file.fd, NULL, MAXRESLEN);
     }
     close(client_socket);
 

@@ -1,12 +1,13 @@
+#include "lib/defaults.c"
 #include "lib/mime.c"
 #include <fcntl.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-
-#define MAXPATHLEN 255
-#define STATIC "static"
+#include <sys/socket.h>
+#include <netinet/in.h>
 
 struct request {
   char method[7];
@@ -26,15 +27,75 @@ struct response_h {
   char *content_type;
 };
 
+typedef struct {
+  char port[6];
+  char root[MAXPATHLEN];
+} arguments;
+
+int valid_port(char *port) {
+  for (int i = 0; port[i] != 0; i++) {
+    if (port[i] < '0' || port[1] > '9')
+      return 0;
+  }
+
+  return atoi(port) < (0x1 << 16);
+}
+
+int valid_path(char *path) {
+  struct stat buf;
+  return stat(path, &buf);
+}
+
+int handle_args(int argc, char **argv, arguments *__args) {
+  strcpy(__args->port, PORT);
+  strcpy(__args->root, ROOT);
+
+  if (argc < 2)
+    return -1;
+
+  char arg[MAXARGLEN];
+  argv++; // skip the executable itself
+  while (*argv != NULL) {
+    strcpy(arg, *argv);
+    argv++;
+    if (arg[0] != '-' || strlen(arg) > 2) {
+      fprintf(stderr, "Undefined argument %s", arg);
+      return -1;
+    }
+
+    switch (arg[1]) {
+    case 'p':
+      if (*argv == NULL || !valid_port(*argv)) {
+        fprintf(stderr, "Unable to parse value for port %s\n", *argv);
+        return -1;
+      }
+      strcpy(__args->port, *argv);
+      argv++;
+      break;
+    case 'r':
+      if (*argv == NULL || valid_path(*argv) == -1) {
+        fprintf(stderr, "Unable to parse value for root dir %s\n", *argv);
+        return -1;
+      }
+      strcpy(__args->root, *argv);
+      argv++;
+      break;
+    }
+  }
+
+  return 0;
+}
+
 void parse_request(char *req, struct request *r) {
   char *method = strtok(req, " ");
-  char *path = strtok(NULL, " "); // gotta handle paths longer that MAXPATHLEN
+  char *path = strtok(NULL, " "); // TOOD: handle paths longer that MAXPATHLEN
   char *http_ver = strtok(NULL, "\r\n");
   snprintf(r->method, sizeof r->method, "%s", method);
   snprintf(r->path, sizeof r->path, "%s", path);
   int path_len = strlen(path);
   if (path_len > 1 && path[path_len - 1] == '/')
-    r->path[path_len - 1] = '\0'; // remove trailing / (TODO: add a trim helper function)
+    r->path[path_len - 1] =
+        '\0'; // remove trailing / (TODO: add a trim helper function)
   snprintf(r->http_ver, sizeof r->http_ver, "%s", http_ver);
 }
 
@@ -48,34 +109,33 @@ int build_response_head(char *head, size_t maxlen, struct response_h res) {
                   res.content_type, res.body_size);
 }
 
-void parse_path(char *path, char *buf, size_t len) {
-  if (len < strlen(STATIC))
-    return;
-
-  strcpy(buf, STATIC);
-  char *moved_ptr = buf + strlen(STATIC);
-  if (path[0] != '/') {
-    moved_ptr[0] = '/';
-    return;
-  } else if (strlen(path) == 1) {
-    strcpy(moved_ptr, "/index.html");
-  } else {
-    strncpy(moved_ptr, path, len - strlen(STATIC));
-  }
-}
-
 struct response_file getFileFromPath(char *path) {
-  struct response_file file = {.fd = -1, .path= "", .size = 0};
+  struct response_file file = {.fd = -1, .path = "", .size = 0};
+  if (strlen(path) > MAXPATHLEN) {
+    fprintf(stderr, "Path too long: %s\n", path);
+    return file;
+  }
 
-  parse_path(path, file.path, MAXPATHLEN);
-  printf("path: %s\n", path);
-  printf("file path: %s\n", file.path);
+  strcpy(file.path, path);
+
+  printf("requested path: %s\n", file.path);
   file.fd = open(file.path, O_RDONLY);
   if (file.fd == -1)
     return file;
   struct stat file_stat;
   fstat(file.fd, &file_stat);
 
+  if (S_ISDIR(file_stat.st_mode)) {
+    char index[MAXPATHLEN]; // TODO: make sure it doesn't overflow
+    int pathlen = strlen(path);
+    if (path[pathlen - 1] == '/') {
+      path[pathlen - 1] = '\0';
+      pathlen--;
+    }
+    strcpy(index, path);
+    strcpy(index + strlen(path), "/index.html");
+    return getFileFromPath(index);
+  }
   if (!S_ISREG(file_stat.st_mode)) {
     file.fd = -1;
     file.size = 0;
@@ -84,4 +144,11 @@ struct response_file getFileFromPath(char *path) {
 
   file.size = file_stat.st_size;
   return file;
+}
+
+void *get_in_addr(struct sockaddr *sa) {
+  if (sa->sa_family == AF_INET) {
+    return &(((struct sockaddr_in *)sa)->sin_addr);
+  }
+  return &(((struct sockaddr_in6 *)sa)->sin6_addr);
 }

@@ -1,8 +1,7 @@
-#include <stdio.h>
 #include <string.h>
 
-#ifndef _mimec
-#define _mimec 1
+#ifndef _cafed_mimec
+#define _cafed_mimec 1
 
 struct mime {
   const char *ext;
