@@ -1,8 +1,8 @@
 #define _GNU_SOURCE
 // #define _POSIX_C_SOURCE 200809L
 
-#include "lib/helpers.c"
 #include "lib/defaults.c"
+#include "lib/helpers.c"
 #include "lib/response.c"
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -17,6 +17,8 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+
+void conf_sock_opt(int socket);
 
 int main(int argc, char **argv) {
   arguments args;
@@ -42,8 +44,7 @@ int main(int argc, char **argv) {
 
   int sfd =
       socket(servinfo->ai_family, servinfo->ai_socktype, servinfo->ai_protocol);
-  int yes = 1;
-  setsockopt(sfd, SOL_SOCKET, SO_REUSEPORT, &yes, sizeof yes);
+  conf_sock_opt(sfd);
   int b = bind(sfd, servinfo->ai_addr, servinfo->ai_addrlen);
   if (b == -1) {
     fprintf(stderr, "Couldn't bind to port %s\n", args.port);
@@ -69,6 +70,11 @@ int main(int argc, char **argv) {
     struct sockaddr_storage incoming;
     socklen_t inc_size = sizeof(incoming);
     int client_socket = accept(sfd, (struct sockaddr *)&incoming, &inc_size);
+    struct timeval tv = {
+        .tv_sec = REQTIMEOUT,
+        .tv_usec = 0,
+    };
+    setsockopt(client_socket, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     char their_ip[INET6_ADDRSTRLEN];
     inet_ntop(incoming.ss_family, get_in_addr((struct sockaddr *)&incoming),
               their_ip, INET6_ADDRSTRLEN);
@@ -78,24 +84,33 @@ int main(int argc, char **argv) {
     ssize_t recvd;
     size_t i = 0;
     while (i < sizeof(req)) {
-      recvd = recv(client_socket, req + i, 10, 0);
+      recvd = recv(client_socket, req + i, 10,
+                   0); // TODO: inverstigate potential overflow
       if (recvd <= 0) {
         goto closeConnection;
       }
       i += recvd;
-      if (headers_complete(req, i))
+      if (are_headers_complete(req, i))
         break;
     }
     if (i >= sizeof(req)) {
-        fprintf(stderr, "Request headers too big\n");
-        send_error(client_socket, 413, "Request headers too big");
-        goto closeConnection;
+      fprintf(stderr, "Request headers too big\n");
+      send_error(client_socket, 413, "Request headers too big");
+      goto closeConnection;
     }
 
     printf("REQUEST SIZE: %lu\n", strlen(req));
+    printf("%s\n", req);
     struct request r;
     memset(&r, 0, sizeof r);
-    parse_request(req, &r);
+    int parsed = parse_request(req, &r);
+    if (parsed != 0) {
+      switch (parsed) {
+      case REQ_URI_LONG:
+        send_error(client_socket, 414, "URI Too Long");
+      } // Will add more
+      goto closeConnection;
+    }
     putchar('\n');
     char full_path[MAXPATHLEN * 2]; // not the best solution imo
     snprintf(full_path, sizeof(full_path), "%s%s", args.root, r.path);
@@ -124,10 +139,15 @@ int main(int argc, char **argv) {
     close(file.fd);
     printf("########################\n");
 
-
   closeConnection:
     close(client_socket);
   }
   close(sfd);
   return 0;
+}
+
+void conf_sock_opt(int socket) {
+  int yes = 1;
+
+  setsockopt(socket, SOL_SOCKET, SO_REUSEPORT, &yes, sizeof yes);
 }

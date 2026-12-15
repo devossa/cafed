@@ -23,7 +23,9 @@ gcc99 main.c -o cafed
 ```
 
 ## Roadmap
+
 -- This road map was generated with the help of an LLM
+
 ### Stage 1: Bare minimum
 
 - [x] Listen on a configurable port (from a command-line argument)
@@ -35,12 +37,12 @@ gcc99 main.c -o cafed
 ### Stage 2: Static file server
 
 - [x] Serve files from a root directory
-  - [x] Default value of `static`
-  - [x] Dynamically set the root directory location
+    - [x] Default value of `static`
+    - [x] Dynamically set the root directory location
 - [x] Map URL paths to file paths
-  - [x] `index.html` as a default for directories
+    - [x] `index.html` as a default for directories
 - [x] Set `Content-Type` from the file extension (html, css, js, png, jpg, txt…)
-- [ ] Correct status codes: `200`, `400`, `403`, `404`, `405`, `500`
+- [x] Correct status codes: `200`, `400`, `403`, `404`, `405`, `500`
 - [x] Block path traversal (`/../../etc/passwd` must not work)
 - [x] Stream files larger than the buffer (read and send in chunks)
 - [x] Parse headers into a structure
@@ -49,7 +51,7 @@ gcc99 main.c -o cafed
 ### Stage 3: Robustness
 
 - [ ] Limits on request line length, header count and header size (`400` / `413` / `431`)
-- [ ] Read timeouts, so idle clients can't hang the server
+- [x] Read timeouts, so idle clients can't hang the server
 - [ ] Handle `SIGPIPE` and broken connections without crashing
 - [ ] Clean shutdown on Ctrl+C (close sockets, free memory)
 - [ ] Access log (client IP, method, path, status, bytes, duration)
@@ -81,7 +83,7 @@ gcc99 main.c -o cafed
 - [ ] Gzip compression via zlib
 - [ ] TLS via OpenSSL or mbedTLS
 - [x] Zero-copy file serving with `sendfile()`
-  - [ ] Handle `SIGPIPE`
+    - [ ] Handle `SIGPIPE`
 - [ ] Virtual hosts based on the `Host` header
 
 ## Testing
@@ -94,5 +96,5 @@ gcc99 main.c -o cafed
 - [RFC 9112: HTTP/1.1](https://www.rfc-editor.org/rfc/rfc9112)
 - [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110)
 - [Beej's Guide to Network Programming](https://beej.us/guide/bgnet/)
-- *Computer Systems: A Programmer's Perspective* (Bryant & O'Hallaron)
-- *The Linux Programming Interface* (Michael Kerrisk)
+- _Computer Systems: A Programmer's Perspective_ (Bryant & O'Hallaron)
+- _The Linux Programming Interface_ (Michael Kerrisk)

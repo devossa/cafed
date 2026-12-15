@@ -1,6 +1,6 @@
 #include "defaults.c"
-#include "response_code.c"
 #include "mime.c"
+#include "response_code.c"
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <stddef.h>
@@ -93,17 +93,22 @@ int handle_args(int argc, char **argv, arguments *__args) {
   return 0;
 }
 
-static int headers_complete(const char *buf, size_t len) {
+static int are_headers_complete(const char *buf, size_t len) {
   for (size_t i = 0; i + 3 < len; i++)
     if (memcmp(buf + i, "\r\n\r\n", 4) == 0)
       return 1;
   return 0;
 }
 
-void parse_request(char *req, struct request *r) {
+int parse_request(char *req, struct request *r) {
   char *method = strtok(req, " ");
   char *path = strtok(NULL, " "); // TOOD: handle paths longer that MAXPATHLEN
-  char *http_ver = strtok(NULL, "\r\n");
+  if (strlen(path) > MAXPATHLEN - 1) {
+    return REQ_URI_LONG;
+  }
+  char *http_ver =
+      strtok(NULL, "\r\n"); // TODO: make sure this is a "supported" version.
+                            // idk what that means yet
   snprintf(r->method, sizeof r->method, "%s", method);
   snprintf(r->path, sizeof r->path, "%s", path);
   int path_len = strlen(path);
@@ -111,17 +116,19 @@ void parse_request(char *req, struct request *r) {
     r->path[path_len - 1] =
         '\0'; // remove trailing / (TODO: add a trim helper function)
   snprintf(r->http_ver, sizeof r->http_ver, "%s", http_ver);
+  return 0;
 }
 
 int build_response_head(char *head, size_t maxlen, struct response_h res) {
-    const char *status_code_txt = get_code_txt(res.status_code);
+  const char *status_code_txt = get_code_txt(res.status_code);
   return snprintf(head, maxlen,
                   "HTTP/1.1 %d %s\r\n"
                   "Content-Type: %s\r\n"
                   "Content-Length: %zu\r\n"
                   "Connection: close\r\n"
                   "\r\n",
-                res.status_code,status_code_txt, res.content_type, res.body_size);
+                  res.status_code, status_code_txt, res.content_type,
+                  res.body_size);
 }
 
 struct response_file getFileFromPath(char *path) {
@@ -138,7 +145,6 @@ struct response_file getFileFromPath(char *path) {
 
   strcpy(file.path, path);
 
-  printf("requested path: %s\n", file.path);
   file.fd = open(file.path, O_RDONLY);
   if (file.fd == -1)
     return file;

@@ -10,5 +10,10 @@
 #define MAXPATHLEN 255
 #define MAXARGLEN 64
 #define ROOT "static"
+#define REQTIMEOUT 60 // sec
+
+// ERRORS (should add more as i go)
+#define REQ_URI_LONG 1
+#define REQ_HEADER_LONG 2
 
 #endif
