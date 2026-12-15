@@ -1,16 +1,20 @@
-#include "lib/defaults.c"
-#include "lib/mime.c"
+#include "defaults.c"
+#include "response_code.c"
+#include "mime.c"
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <sys/socket.h>
-#include <netinet/in.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
-#define MIN(a,b) (a)<(b) ? (a) : (b)
+#ifndef _cafed_helpers
+#define _cafed_helpers 1
+
+#define MIN(a, b) (a) < (b) ? (a) : (b)
 
 struct request {
   char method[7];
@@ -27,7 +31,7 @@ struct response_file {
 struct response_h {
   short status_code;
   size_t body_size;
-  char *content_type;
+  const char *content_type;
 };
 
 typedef struct {
@@ -89,6 +93,13 @@ int handle_args(int argc, char **argv, arguments *__args) {
   return 0;
 }
 
+static int headers_complete(const char *buf, size_t len) {
+  for (size_t i = 0; i + 3 < len; i++)
+    if (memcmp(buf + i, "\r\n\r\n", 4) == 0)
+      return 1;
+  return 0;
+}
+
 void parse_request(char *req, struct request *r) {
   char *method = strtok(req, " ");
   char *path = strtok(NULL, " "); // TOOD: handle paths longer that MAXPATHLEN
@@ -103,13 +114,14 @@ void parse_request(char *req, struct request *r) {
 }
 
 int build_response_head(char *head, size_t maxlen, struct response_h res) {
+    const char *status_code_txt = get_code_txt(res.status_code);
   return snprintf(head, maxlen,
-                  "HTTP/1.1 200 OK\r\n"
+                  "HTTP/1.1 %d %s\r\n"
                   "Content-Type: %s\r\n"
                   "Content-Length: %zu\r\n"
                   "Connection: close\r\n"
                   "\r\n",
-                  res.content_type, res.body_size);
+                res.status_code,status_code_txt, res.content_type, res.body_size);
 }
 
 struct response_file getFileFromPath(char *path) {
@@ -119,7 +131,7 @@ struct response_file getFileFromPath(char *path) {
     return file;
   }
 
-  if (strstr(path, "..")!=NULL) {
+  if (strstr(path, "..") != NULL) {
     fprintf(stderr, "../ not supported: %s\n", path);
     return file;
   }
@@ -160,3 +172,5 @@ void *get_in_addr(struct sockaddr *sa) {
   }
   return &(((struct sockaddr_in6 *)sa)->sin6_addr);
 }
+
+#endif

@@ -44,8 +44,7 @@ gcc99 main.c -o cafed
 - [x] Block path traversal (`/../../etc/passwd` must not work)
 - [x] Stream files larger than the buffer (read and send in chunks)
 - [x] Parse headers into a structure
-- [ ] Handle requests that arrive split across several `read()` calls
-  - [x] Kinda being handled right now but not really
+- [x] Handle requests that arrive split across several `read()` calls
 
 ### Stage 3: Robustness
 

@@ -1,8 +1,9 @@
 #define _GNU_SOURCE
 // #define _POSIX_C_SOURCE 200809L
 
-#include "helpers.c"
+#include "lib/helpers.c"
 #include "lib/defaults.c"
+#include "lib/response.c"
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -16,13 +17,6 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
-
-static int headers_complete(const char *buf, size_t len) {
-  for (size_t i = 0; i + 3 < len; i++)
-    if (memcmp(buf + i, "\r\n\r\n", 4) == 0)
-      return 1;
-  return 0;
-}
 
 int main(int argc, char **argv) {
   arguments args;
@@ -81,16 +75,21 @@ int main(int argc, char **argv) {
     printf("Incoming connection from: %s\n", their_ip);
 
     char req[MAXREQLEN];
-    int recvd;
+    ssize_t recvd;
     size_t i = 0;
-    while (i * 10 < sizeof(req)) {
+    while (i < sizeof(req)) {
       recvd = recv(client_socket, req + i, 10, 0);
       if (recvd <= 0) {
-        break;
+        goto closeConnection;
       }
-      i += (size_t)recvd;
+      i += recvd;
       if (headers_complete(req, i))
         break;
+    }
+    if (i >= sizeof(req)) {
+        fprintf(stderr, "Request headers too big\n");
+        send_error(client_socket, 413, "Request headers too big");
+        goto closeConnection;
     }
 
     printf("REQUEST SIZE: %lu\n", strlen(req));
@@ -105,7 +104,7 @@ int main(int argc, char **argv) {
     struct response_h res = {.body_size = file.size,
                              .status_code = 200,
                              .content_type = (char *)get_mime(file.path)};
-    char head[128];
+    char head[RESHEADLEN];
     if (file.fd == -1) {
       fprintf(stdout, "Couldn't load the file: %s\n", r.path);
       res.status_code = 404;
@@ -122,10 +121,12 @@ int main(int argc, char **argv) {
         }
       }
     }
-    close(client_socket);
-
-    printf("########################\n");
     close(file.fd);
+    printf("########################\n");
+
+
+  closeConnection:
+    close(client_socket);
   }
   close(sfd);
   return 0;
