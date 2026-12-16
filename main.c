@@ -1,3 +1,4 @@
+#include <errno.h>
 #define _GNU_SOURCE
 // #define _POSIX_C_SOURCE 200809L
 
@@ -8,6 +9,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +22,20 @@
 
 void conf_sock_opt(int socket);
 
+int pipe_broken = 0;
+static void handler(int signum) {
+  /* Take appropriate actions for signal delivery */
+  printf("Handling SIGPIPE: %d\n", signum);
+}
+
 int main(int argc, char **argv) {
+  struct sigaction sa;
+  sa.sa_handler = handler;
+  sigemptyset(&sa.sa_mask);
+  if (sigaction(SIGPIPE, &sa, NULL) == -1) {
+    fprintf(stderr, "Couldn't initiate signal handler.");
+  }
+
   arguments args;
   if (handle_args(argc, argv, &args) == -1) {
     exit(1);
@@ -87,6 +102,7 @@ int main(int argc, char **argv) {
       recvd = recv(client_socket, req + i, 10,
                    0); // TODO: inverstigate potential overflow
       if (recvd <= 0) {
+        printf("recv: %zu\n", recvd);
         goto closeConnection;
       }
       i += recvd;
@@ -131,9 +147,15 @@ int main(int argc, char **argv) {
       off_t sent = 0;
 
       while (sent < file.size) {
-        if (sendfile(client_socket, file.fd, &sent, MAXRESLEN) <= 0) {
+        ssize_t n = sendfile(client_socket, file.fd, &sent, MAXRESLEN);
+        if (n == -1) {
+          if (errno == EINTR)
+            continue;         // interrupted by a signal, retry
+          perror("sendfile");
           break;
         }
+        if (n == 0)
+          break;
       }
     }
     close(file.fd);

@@ -52,7 +52,7 @@ gcc99 main.c -o cafed
 
 - [ ] Limits on request line length, header count and header size (`400` / `413` / `431`)
 - [x] Read timeouts, so idle clients can't hang the server
-- [ ] Handle `SIGPIPE` and broken connections without crashing
+- [x] Handle `SIGPIPE` and broken connections without crashing
 - [ ] Clean shutdown on Ctrl+C (close sockets, free memory)
 - [ ] Access log (client IP, method, path, status, bytes, duration)
 - [ ] Zero leaks or errors under Valgrind / AddressSanitizer
