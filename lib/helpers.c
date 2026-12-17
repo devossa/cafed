@@ -1,6 +1,7 @@
 #include "defaults.c"
 #include "mime.c"
 #include "response_code.c"
+#include "types.h"
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <stddef.h>
@@ -13,31 +14,6 @@
 
 #ifndef _cafed_helpers
 #define _cafed_helpers 1
-
-#define MIN(a, b) (a) < (b) ? (a) : (b)
-
-struct request {
-  char method[7];
-  char path[MAXPATHLEN];
-  char http_ver[3];
-};
-
-struct response_file {
-  int fd;
-  size_t size;
-  char path[MAXPATHLEN];
-};
-
-struct response_h {
-  short status_code;
-  size_t body_size;
-  const char *content_type;
-};
-
-typedef struct {
-  char port[6];
-  char root[MAXPATHLEN];
-} arguments;
 
 int valid_port(char *port) {
   for (int i = 0; port[i] != 0; i++) {
@@ -101,14 +77,17 @@ static int are_headers_complete(const char *buf, size_t len) {
 }
 
 int parse_request(char *req, struct request *r) {
-  char *method = strtok(req, " ");
-  char *path = strtok(NULL, " "); // TOOD: handle paths longer that MAXPATHLEN
+  memset(r, 0, sizeof(struct request));
+  char *reqptr, *subreqptr;
+  char *method = strtok_r(req, " ", &reqptr);
+  char *path =
+      strtok_r(NULL, " ", &reqptr); // TOOD: handle paths longer that MAXPATHLEN
   if (strlen(path) > MAXPATHLEN - 1) {
     return REQ_URI_LONG;
   }
   char *http_ver =
-      strtok(NULL, "\r\n"); // TODO: make sure this is a "supported" version.
-                            // idk what that means yet
+      strtok_r(NULL, "\r\n", &reqptr); // TODO: make sure this is a "supported"
+                                       // version. idk what that means yet
   snprintf(r->method, sizeof r->method, "%s", method);
   snprintf(r->path, sizeof r->path, "%s", path);
   int path_len = strlen(path);
@@ -116,6 +95,40 @@ int parse_request(char *req, struct request *r) {
     r->path[path_len - 1] =
         '\0'; // remove trailing / (TODO: add a trim helper function)
   snprintf(r->http_ver, sizeof r->http_ver, "%s", http_ver);
+
+  for (;;) {
+    char *header = strtok_r(NULL, "\r\n", &reqptr);
+    // int strl = strlen(header);
+    if (header == NULL)
+      break;
+    if (strlen(header) >= MAXREQHLEN) {
+      // TODO: maybe write to warning/info log somewhere
+      continue;
+    }
+    subreqptr = NULL;
+    // This basically puts the ptr to the rest of the char* in subreqptr (and
+    // replaces the delim in header with \0)
+    // I'm glad i decided to try strtok_r instead of writing small custom logic
+    // to avoid having 2 distinct strtok calls
+    char *name = strtok_r(header, ":", &subreqptr);
+
+    if (subreqptr[0] == ' ')
+      subreqptr++; // To remove the leading space
+
+    // Ugly code but i can't think of another way ...yet
+    // usually i'd use switch on the char*
+    // but that's not possible in C
+    // -- i feel like i'm already getting closer to thinking hardware
+    if (strcmp(name, "Host") == 0) {
+      strncpy(r->headers.host, subreqptr, MAXREQHLEN);
+    } else if (strcmp(name, "User-Agent") == 0) {
+      strncpy(r->headers.userAgent, subreqptr, MAXREQHLEN);
+    } else if (strcmp(name, "Connection") == 0) {
+      strncpy(r->headers.connection, subreqptr, MAXREQHLEN);
+    } else if (strcmp(name, "Accept-Encoding") == 0) {
+      strncpy(r->headers.acceptEncoding, subreqptr, MAXREQHLEN);
+    }
+  }
   return 0;
 }
 

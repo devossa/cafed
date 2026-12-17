@@ -4,6 +4,7 @@
 # ...except files that have an extension
 !*.*
 *.out
+*.log
 
 # ...and directories, so Git still looks inside them
 !*/

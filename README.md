@@ -54,12 +54,13 @@ gcc99 main.c -o cafed
 - [x] Read timeouts, so idle clients can't hang the server
 - [x] Handle `SIGPIPE` and broken connections without crashing
 - [ ] Clean shutdown on Ctrl+C (close sockets, free memory)
-- [ ] Access log (client IP, method, path, status, bytes, duration)
-- [ ] Zero leaks or errors under Valgrind / AddressSanitizer
+- [x] Access log (client IP, method, path, status, bytes, duration)
+    - [ ] Error log maybe ?
+- [x] Zero leaks or errors under Valgrind / AddressSanitizer
 
 ### Stage 4: Concurrency
 
-- [ ] Fork per connection
+- [x] Fork per connection
 - [ ] Thread per connection
 - [ ] Fixed thread pool with a work queue
 - [ ] Single-threaded event loop with `epoll` and non-blocking sockets
