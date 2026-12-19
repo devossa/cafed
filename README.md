@@ -60,6 +60,8 @@ gcc99 main.c -o cafed
 
 ### Stage 4: Concurrency
 
+#### Ignoring this for now and coming back to it later.
+
 - [x] Fork per connection
 - [ ] Thread per connection
 - [ ] Fixed thread pool with a work queue
@@ -68,7 +70,7 @@ gcc99 main.c -o cafed
 
 ### Stage 5: Fuller HTTP/1.1
 
-- [ ] Keep-alive / persistent connections
+- [x] Keep-alive / persistent connections
 - [ ] `HEAD` requests
 - [ ] `POST` with a body read from `Content-Length`
 - [ ] Chunked transfer encoding (receiving and sending)

@@ -76,12 +76,17 @@ static int are_headers_complete(const char *buf, size_t len) {
   return 0;
 }
 
+// Returns 0 when success
 int parse_request(char *req, struct request *r) {
   memset(r, 0, sizeof(struct request));
-  char *reqptr, *subreqptr;
-  char *method = strtok_r(req, " ", &reqptr);
+  char *reqptr, *subreqptr, req_copy[MAXREQLEN];
+  memcpy(req_copy, req, strlen(req));
+  char *method = strtok_r(req_copy, " ", &reqptr);
   char *path =
       strtok_r(NULL, " ", &reqptr); // TOOD: handle paths longer that MAXPATHLEN
+  if (method == NULL || path == NULL) {
+    return -1;
+  }
   if (strlen(path) > MAXPATHLEN - 1) {
     return REQ_URI_LONG;
   }
@@ -124,7 +129,8 @@ int parse_request(char *req, struct request *r) {
     } else if (strcmp(name, "User-Agent") == 0) {
       strncpy(r->headers.userAgent, subreqptr, MAXREQHLEN);
     } else if (strcmp(name, "Connection") == 0) {
-      strncpy(r->headers.connection, subreqptr, MAXREQHLEN);
+      r->headers.connection =
+          strcmp(subreqptr, "close") == 0 ? CLOSE_CONNECTION : KEEP_ALIVE;
     } else if (strcmp(name, "Accept-Encoding") == 0) {
       strncpy(r->headers.acceptEncoding, subreqptr, MAXREQHLEN);
     }
@@ -138,10 +144,11 @@ int build_response_head(char *head, size_t maxlen, struct response_h res) {
                   "HTTP/1.1 %d %s\r\n"
                   "Content-Type: %s\r\n"
                   "Content-Length: %zu\r\n"
-                  "Connection: close\r\n"
+                  "Connection: %s\r\n"
                   "\r\n",
                   res.status_code, status_code_txt, res.content_type,
-                  res.body_size);
+                  res.body_size,
+                  res.should_keep_alive ? "keep-alive" : "close");
 }
 
 struct response_file getFileFromPath(char *path) {

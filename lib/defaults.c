@@ -14,8 +14,4 @@
 #define REQTIMEOUT 60 // sec
 #define LOGSROOT "logs"
 
-// ERRORS (should add more as i go)
-#define REQ_URI_LONG 1
-#define REQ_HEADER_LONG 2
-
 #endif

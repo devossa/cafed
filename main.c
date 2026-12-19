@@ -1,3 +1,4 @@
+#include <asm-generic/errno.h>
 #define _GNU_SOURCE
 // #define _POSIX_C_SOURCE 200809L
 
@@ -23,7 +24,8 @@
 
 void conf_sock_opt(int socket);
 static long elapsed_msec(struct timespec start, struct timespec end);
-void cleanup(int socket);
+int child_handle_req(int socket, struct sockaddr_storage *incoming,
+                     arguments *args);
 
 int pipe_broken = 0;
 static void handler(int signum) {
@@ -98,71 +100,99 @@ int main(int argc, char **argv) {
     pid_t new_pid = fork();
     if (new_pid == -1) {
       perror("fork");
-      goto closeConnection;
-    }
-    if (new_pid != 0) {
+    } else if (new_pid != 0) {
       close(client_socket);
       continue;
     }
-    struct timeval tv = {
-        .tv_sec = REQTIMEOUT,
-        .tv_usec = 0,
-    };
-    setsockopt(client_socket, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    char their_ip[INET6_ADDRSTRLEN];
-    inet_ntop(incoming.ss_family, get_in_addr((struct sockaddr *)&incoming),
-              their_ip, INET6_ADDRSTRLEN);
-    printf("Incoming connection from: %s\n", their_ip);
 
-    struct timespec start, end;
-    if (clock_gettime(CLOCK_MONOTONIC, &start) != 0) {
-      perror("clock_gettime");
-      return 1;
-    }
+    close(sfd);
+    child_handle_req(client_socket, &incoming, &args);
+    break;
+  }
 
+  close_logs();
+  close(sfd);
+
+  return 0;
+}
+
+int child_handle_req(int socket, struct sockaddr_storage *incoming,
+                     arguments *args) {
+  struct timeval tv = {
+      .tv_sec = REQTIMEOUT,
+      .tv_usec = 0,
+  };
+  setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+  char their_ip[INET6_ADDRSTRLEN];
+  inet_ntop(incoming->ss_family, get_in_addr((struct sockaddr *)incoming),
+            their_ip, INET6_ADDRSTRLEN);
+  printf("Incoming connection from: %s\n", their_ip);
+
+  struct timespec start, end;
+  if (clock_gettime(CLOCK_MONOTONIC, &start) != 0) {
+    perror("clock_gettime");
+    goto clean_child;
+  }
+
+  struct response_file file;
+  memset(&file, 0, sizeof(struct response_file));
+  int num_req = 0;
+  for (;;) {
     char req[MAXREQLEN];
     ssize_t recvd;
     size_t i = 0;
     while (i < sizeof(req)) {
-      recvd = recv(client_socket, req + i, 10,
+      recvd = recv(socket, req + i, 10,
                    0); // TODO: inverstigate potential overflow
                        // (from reading 10 bytes at req+i > MAXREQLEN-10)
-      if (recvd <= 0) {
-        printf("recv: %zu\n", recvd);
-        goto closeConnection;
+
+      if (recvd < 0) {
+        printf("recv: %zd, %d\n", recvd, errno);
+        if (errno == EWOULDBLOCK) { // don't care if connection: keep-alive
+          goto clean_child;
+        }
+        goto clean_child;
+      } else if (recvd == 0) {
+        printf("recv: %zd\n"
+               "i: %zu\n"
+               "req: %s\n",
+               recvd, i, req);
+        if (i == 0) {
+          goto clean_child;
+        } else {
+          break;
+        }
       }
       i += recvd;
-      if (are_headers_complete(req, i))
+      if (are_headers_complete(req, i)) {
+          num_req++;
         break;
+      }
     }
     if (i >= sizeof(req)) {
       fprintf(stderr, "Request headers too big\n");
-      send_error(client_socket, 413, "Request headers too big");
-      goto closeConnection;
+      send_error(socket, 413, "Request headers too big");
+      goto clean_child;
     }
 
-    printf("REQUEST SIZE: %lu\n", strlen(req));
-    // printf("%s\n", req);
     struct request r;
     int parsed = parse_request(req, &r);
     if (parsed != 0) {
       switch (parsed) {
       case REQ_URI_LONG:
-        send_error(client_socket, 414, "URI Too Long");
+        send_error(socket, 414, "URI Too Long");
       } // Will add more
-      goto closeConnection;
+      goto clean_child;
     }
-    printf("Host: %s\n", r.headers.host);
-    printf("User-Agent: %s\n", r.headers.userAgent);
-    printf("Connection: %s\n", r.headers.connection);
-    printf("Accept-Encoding: %s\n", r.headers.acceptEncoding);
+
     putchar('\n');
     char full_path[MAXPATHLEN * 2]; // not the best solution imo
-    snprintf(full_path, sizeof(full_path), "%s%s", args.root, r.path);
-    struct response_file file = getFileFromPath(full_path);
+    snprintf(full_path, sizeof(full_path), "%s%s", args->root, r.path);
+    file = getFileFromPath(full_path);
     struct response_h res = {.body_size = file.size,
                              .status_code = 200,
-                             .content_type = (char *)get_mime(file.path)};
+                             .content_type = (char *)get_mime(file.path),
+                             .should_keep_alive = r.headers.connection == KEEP_ALIVE};
 
     if (file.fd == -1) {
       fprintf(stdout, "Couldn't load the file: %s\n", r.path);
@@ -170,11 +200,11 @@ int main(int argc, char **argv) {
     }
     char head[RESHEADLEN];
     int head_len = build_response_head(head, sizeof head, res);
-    send(client_socket, head, (size_t)head_len, 0);
+    send(socket, head, (size_t)head_len, 0);
     off_t sent = 0;
     if (res.status_code == 200) {
       while (sent < file.size) {
-        ssize_t n = sendfile(client_socket, file.fd, &sent, MAXRESLEN);
+        ssize_t n = sendfile(socket, file.fd, &sent, MAXRESLEN);
         if (n == -1) {
           if (errno == EINTR)
             continue; // interrupted by a signal, retry
@@ -188,7 +218,7 @@ int main(int argc, char **argv) {
     char logstr[MAXREQLEN];
     if (clock_gettime(CLOCK_MONOTONIC, &end) != 0) {
       perror("clock_gettime");
-      return 1;
+      goto clean_child;
     }
     struct log_data_t log_data = {
         .ip = their_ip,
@@ -201,26 +231,17 @@ int main(int argc, char **argv) {
     if (write_log(logstr, LOG_ACCESS) == -1) {
       fprintf(stderr, "Error writing to log");
     }
-
-    close(file.fd);
-    printf("########################\n");
-
-  closeConnection:
-    close(client_socket);
-
-    if (new_pid <= 0) {
-      cleanup(sfd);
-      exit(0);
-    }
   }
 
-  cleanup(sfd);
-  return 0;
-}
-
-void cleanup(int socket) {
+clean_child:
+  close(file.fd);
   close(socket);
-  close_logs();
+
+  printf(
+      "#######%d reqs#########\n"
+      "#######CLOSING#########\n"
+      "/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\n", num_req);
+  exit(0);
 }
 
 void conf_sock_opt(int socket) {
