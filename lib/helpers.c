@@ -69,11 +69,22 @@ int handle_args(int argc, char **argv, arguments *__args) {
   return 0;
 }
 
-static int are_headers_complete(const char *buf, size_t len) {
+// Returns the position of the first byte after \r\n\r\n
+// Or 0 if the headers aren't completed yet
+static size_t headers_complete(const char *buf, size_t len) {
   for (size_t i = 0; i + 3 < len; i++)
     if (memcmp(buf + i, "\r\n\r\n", 4) == 0)
-      return 1;
+      return i + 4;
   return 0;
+}
+
+static u8 get_http_method_type(char *method) {
+  if (strcmp(method, "GET") == 0)
+    return HTTP_GET;
+  if (strcmp(method, "HEAD") == 0)
+    return HTTP_HEAD;
+
+  return -1;
 }
 
 // Returns 0 when success
@@ -93,7 +104,9 @@ int parse_request(char *req, struct request *r) {
   char *http_ver =
       strtok_r(NULL, "\r\n", &reqptr); // TODO: make sure this is a "supported"
                                        // version. idk what that means yet
-  snprintf(r->method, sizeof r->method, "%s", method);
+  r->method = get_http_method_type(method);
+  if (r->method == -1)
+    return -1;
   snprintf(r->path, sizeof r->path, "%s", path);
   int path_len = strlen(path);
   if (path_len > 1 && path[path_len - 1] == '/')

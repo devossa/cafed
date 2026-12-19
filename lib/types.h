@@ -1,9 +1,19 @@
 #include "defaults.c"
-#include <sys/types.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <sys/types.h>
 
 #ifndef _cafed_types
 #define _cafed_types 1
+
+typedef uint8_t u8;
+typedef int8_t i8;
+typedef uint16_t u16;
+typedef int16_t i16;
+typedef uint32_t u32;
+typedef int32_t i32;
+typedef uint64_t u64;
+typedef int64_t i64;
 
 #define MIN(a, b) (a) < (b) ? (a) : (b)
 
@@ -15,6 +25,11 @@ typedef enum {
   CLOSE_CONNECTION,
 } connection_type;
 
+typedef enum {
+  HTTP_GET,
+  HTTP_HEAD,
+} http_method;
+
 struct request_headers { // List of all supported headers
   char userAgent[MAXREQHLEN];
   char host[MAXREQHLEN];
@@ -23,7 +38,7 @@ struct request_headers { // List of all supported headers
 };
 
 struct request {
-  char method[7];
+  http_method method;
   char path[MAXPATHLEN];
   char http_ver[3];
   struct request_headers headers;

@@ -137,43 +137,46 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
   struct response_file file;
   memset(&file, 0, sizeof(struct response_file));
   int num_req = 0;
+  char req[MAXREQLEN];
+  memset(req, 0, MAXREQLEN);
+  size_t total_read = 0, start_of_body = 0, next_req = 0;
   for (;;) {
-    char req[MAXREQLEN];
     ssize_t recvd;
-    size_t i = 0;
-    while (i < sizeof(req)) {
-      recvd = recv(socket, req + i, 10,
-                   0); // TODO: inverstigate potential overflow
-                       // (from reading 10 bytes at req+i > MAXREQLEN-10)
+    if (req[0] == 0 || total_read == 0) {
+      while (total_read < sizeof(req)) {
+        recvd = recv(socket, req + total_read, MAXREQLEN - total_read, 0);
 
-      if (recvd < 0) {
-        printf("recv: %zd, %d\n", recvd, errno);
-        if (errno == EWOULDBLOCK) { // don't care if connection: keep-alive
+        if (recvd < 0) {
+          if (errno == EWOULDBLOCK) { // don't care if connection: keep-alive
+            goto clean_child;
+          }
           goto clean_child;
+        } else if (recvd == 0) {
+          if (total_read == 0) {
+            goto clean_child;
+          } else {
+            break;
+          }
         }
-        goto clean_child;
-      } else if (recvd == 0) {
-        printf("recv: %zd\n"
-               "i: %zu\n"
-               "req: %s\n",
-               recvd, i, req);
-        if (i == 0) {
-          goto clean_child;
-        } else {
+        total_read += recvd;
+        start_of_body = headers_complete(req, total_read);
+        if (start_of_body > 0) {
+          printf("REQ: [%s]\n", req);
+          num_req++;
           break;
         }
       }
-      i += recvd;
-      if (are_headers_complete(req, i)) {
-          num_req++;
-        break;
+      if (total_read >= sizeof(req)) {
+        fprintf(stderr, "Request headers too big\n");
+        send_error(socket, 413, "Request headers too big");
+        goto clean_child;
       }
     }
-    if (i >= sizeof(req)) {
-      fprintf(stderr, "Request headers too big\n");
-      send_error(socket, 413, "Request headers too big");
-      goto clean_child;
-    }
+
+    start_of_body = headers_complete(req, total_read);
+    next_req = start_of_body;
+    printf("next_req: %zu\n", next_req);
+    printf("REQQQQQ: [%d]\n", req[next_req]);
 
     struct request r;
     int parsed = parse_request(req, &r);
@@ -184,7 +187,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
       } // Will add more
       goto clean_child;
     }
-
+    // printf("[%s]\n", req);
     putchar('\n');
     char full_path[MAXPATHLEN * 2]; // not the best solution imo
     snprintf(full_path, sizeof(full_path), "%s%s", args->root, r.path);
@@ -192,7 +195,8 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
     struct response_h res = {.body_size = file.size,
                              .status_code = 200,
                              .content_type = (char *)get_mime(file.path),
-                             .should_keep_alive = r.headers.connection == KEEP_ALIVE};
+                             .should_keep_alive =
+                                 r.headers.connection != CLOSE_CONNECTION};
 
     if (file.fd == -1) {
       fprintf(stdout, "Couldn't load the file: %s\n", r.path);
@@ -202,7 +206,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
     int head_len = build_response_head(head, sizeof head, res);
     send(socket, head, (size_t)head_len, 0);
     off_t sent = 0;
-    if (res.status_code == 200) {
+    if (r.method != HTTP_HEAD && res.status_code == 200) {
       while (sent < file.size) {
         ssize_t n = sendfile(socket, file.fd, &sent, MAXRESLEN);
         if (n == -1) {
@@ -215,6 +219,12 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
           break;
       }
     }
+    // Remove already handled request and continue on with the next one
+    // (if there's one)
+    memmove(req, req + start_of_body, MAXREQLEN - start_of_body);
+    total_read -= start_of_body;
+    memset(req + total_read, 0, MAXREQLEN - total_read);
+
     char logstr[MAXREQLEN];
     if (clock_gettime(CLOCK_MONOTONIC, &end) != 0) {
       perror("clock_gettime");
@@ -224,7 +234,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
         .ip = their_ip,
         .code = res.status_code,
         .req_header = strtok(req, "\n"),
-        .bytes_sent = sent,
+        .bytes_sent = sent + head_len,
         .duration = elapsed_msec(start, end),
     };
     generate_log(logstr, MAXREQLEN, &log_data);
@@ -237,10 +247,10 @@ clean_child:
   close(file.fd);
   close(socket);
 
-  printf(
-      "#######%d reqs#########\n"
-      "#######CLOSING#########\n"
-      "/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\n", num_req);
+  printf("#######%d reqs#########\n"
+         "#######CLOSING#########\n"
+         "/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\n",
+         num_req);
   exit(0);
 }
 
