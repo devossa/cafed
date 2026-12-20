@@ -5,13 +5,14 @@
 #define BACKLOG 2
 #define MAXREQLEN (16 << 10)
 #define MAXREQHLEN 256
-#define MAXRESLEN (64 << 10)
+#define MAXRESLEN (64 << 10) // 64Kb
 #define RESHEADLEN 128
+#define MAXBODYLEN ((ssize_t)64 << 20) // 64Mb
 
 #define MAXPATHLEN 256
 #define MAXARGLEN 64
 #define ROOT "static"
-#define REQTIMEOUT 60 // sec
+#define REQTIMEOUT 2 // sec
 #define LOGSROOT "logs"
 
 #endif

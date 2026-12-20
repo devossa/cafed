@@ -71,9 +71,12 @@ gcc99 main.c -o cafed
 ### Stage 5: Fuller HTTP/1.1
 
 - [x] Keep-alive / persistent connections
-- [ ] `HEAD` requests
-- [ ] `POST` with a body read from `Content-Length`
-- [ ] Chunked transfer encoding (receiving and sending)
+- [x] `HEAD` requests
+- [x] `POST` with a body read from `Content-Length`
+  - [ ] buffering the post body but not using it yet
+- [ ] Chunked transfer encoding
+    - [ ] Receiving
+    - [ ] Sending
 - [ ] `If-Modified-Since` / `Last-Modified` → `304 Not Modified`
 - [ ] Range requests → `206 Partial Content`
 - [ ] Directory listing when there's no `index.html`

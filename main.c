@@ -27,10 +27,11 @@ static long elapsed_msec(struct timespec start, struct timespec end);
 int child_handle_req(int socket, struct sockaddr_storage *incoming,
                      arguments *args);
 
-int pipe_broken = 0;
+bool pipe_broken = false;
 static void handler(int signum) {
   /* Take appropriate actions for signal delivery */
   printf("Handling SIGPIPE: %d\n", signum);
+  pipe_broken = true;
 }
 
 int main(int argc, char **argv) {
@@ -116,6 +117,40 @@ int main(int argc, char **argv) {
   return 0;
 }
 
+// `body` should be malloc'd and free'd by the caller.
+// For now all the body is kept in memory.
+// Consider putting the buffered data in a tmp file
+ssize_t read_body(int socket, char *body, ssize_t body_size,
+                  ssize_t already_read) {
+  if (body_size >= MAXBODYLEN - 1)
+    return -1;
+
+  printf("allocated %zu\n"
+         "already read %zu\n",
+         body_size, already_read);
+  ssize_t total_read = already_read;
+
+  while (total_read + 1 < body_size) {
+    ssize_t recvd = recv(socket, body + total_read, body_size - total_read, 0);
+    if (recvd < 0) {
+      perror("read_body");
+      return -1;
+    } else if (recvd == 0) {
+      if (total_read == 0) {
+        return -1;
+      } else {
+        break;
+      }
+    }
+    total_read += recvd;
+  }
+  // body[body_size - 1] = '\0';
+  printf("total: %zu\n", total_read);
+  printf("body: [%s]\n", body);
+
+  return total_read;
+}
+
 int child_handle_req(int socket, struct sockaddr_storage *incoming,
                      arguments *args) {
   struct timeval tv = {
@@ -138,12 +173,79 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
   memset(&file, 0, sizeof(struct response_file));
   int num_req = 0;
   char req[MAXREQLEN];
+  char *body = malloc(1);
   memset(req, 0, MAXREQLEN);
-  size_t total_read = 0, start_of_body = 0, next_req = 0;
+  size_t total_read = 0, start_of_body = 0;
+
   for (;;) {
+    if (pipe_broken) {
+      exit(1);
+    }
     ssize_t recvd;
-    if (req[0] == 0 || total_read == 0) {
-      while (total_read < sizeof(req)) {
+    struct request r;
+    i8 headers_parsed = 0;
+    bool body_recvd = false;
+    ssize_t body_size = 0;
+    // this is not good
+    // if i get half the second request with the first one
+    // i get stuck in an infinite loop
+    // needs a better condition
+    while (true) {
+      if (headers_parsed || body_recvd)
+        break;
+
+      if (headers_parsed) {
+        if (r.method == HTTP_POST && r.headers.contentLength > body_size) {
+          body = realloc(body, r.headers.contentLength + 1);
+          ssize_t already_read = strlen(req) - start_of_body;
+          memcpy(body, req + start_of_body, already_read);
+          memset(body + already_read, 0,
+                 r.headers.contentLength - already_read + 1);
+          body_size += read_body(socket, body, r.headers.contentLength + 1,
+                                 already_read);
+          if (body_size == r.headers.contentLength)
+            body_recvd = true;
+          continue;
+        }
+      } else {
+        start_of_body = headers_complete(req, total_read);
+        if (start_of_body > 0) {
+          num_req++;
+          headers_parsed = true;
+          headers_parsed = parse_request(req, &r, start_of_body);
+          if (headers_parsed != 0) {
+            switch (headers_parsed) {
+            case REQ_URI_LONG:
+              send_error(socket, 414, "URI Too Long");
+              break;
+            case REQ_UNSUPPORTED_HTTPV:
+              send_error(socket, 505, "Unsupported HTTP version");
+              break;
+            case REQ_HEADER_LONG:
+              send_error(socket, 431, "Content too large");
+              break;
+              // Will add more
+            default:
+              send_error(socket, 400, "Unable to parse request");
+            }
+            goto clean_child;
+          } else {
+            if (r.method == HTTP_POST && r.headers.contentLength > body_size) {
+              char *body;
+              body = realloc(body, r.headers.contentLength + 1);
+              ssize_t already_read = strlen(req) - start_of_body;
+              memcpy(body, req + start_of_body, already_read);
+              memset(body + already_read, 0,
+                     r.headers.contentLength - already_read + 1);
+              body_size += read_body(socket, body, r.headers.contentLength + 1,
+                                     already_read);
+              if (body_size == r.headers.contentLength)
+                body_recvd = true;
+              free(body);
+            }
+          }
+          break;
+        }
         recvd = recv(socket, req + total_read, MAXREQLEN - total_read, 0);
 
         if (recvd < 0) {
@@ -159,35 +261,15 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
           }
         }
         total_read += recvd;
-        start_of_body = headers_complete(req, total_read);
-        if (start_of_body > 0) {
-          printf("REQ: [%s]\n", req);
-          num_req++;
-          break;
-        }
-      }
-      if (total_read >= sizeof(req)) {
-        fprintf(stderr, "Request headers too big\n");
-        send_error(socket, 413, "Request headers too big");
-        goto clean_child;
       }
     }
-
-    start_of_body = headers_complete(req, total_read);
-    next_req = start_of_body;
-    printf("next_req: %zu\n", next_req);
-    printf("REQQQQQ: [%d]\n", req[next_req]);
-
-    struct request r;
-    int parsed = parse_request(req, &r);
-    if (parsed != 0) {
-      switch (parsed) {
-      case REQ_URI_LONG:
-        send_error(socket, 414, "URI Too Long");
-      } // Will add more
+    if (total_read >= sizeof(req)) {
+      fprintf(stderr, "Request headers too big\n");
+      send_error(socket, 431, "Request headers too big");
       goto clean_child;
     }
-    // printf("[%s]\n", req);
+    // ###################### END OF READING PHASE #############################
+
     putchar('\n');
     char full_path[MAXPATHLEN * 2]; // not the best solution imo
     snprintf(full_path, sizeof(full_path), "%s%s", args->root, r.path);
@@ -224,6 +306,9 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
     memmove(req, req + start_of_body, MAXREQLEN - start_of_body);
     total_read -= start_of_body;
     memset(req + total_read, 0, MAXREQLEN - total_read);
+    // if (total_read != 0) {
+    //   read_more = true;
+    // }
 
     char logstr[MAXREQLEN];
     if (clock_gettime(CLOCK_MONOTONIC, &end) != 0) {
@@ -244,6 +329,8 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
   }
 
 clean_child:
+  free(body);
+
   close(file.fd);
   close(socket);
 

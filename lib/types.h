@@ -18,23 +18,26 @@ typedef int64_t i64;
 #define MIN(a, b) (a) < (b) ? (a) : (b)
 
 // ERRORS (should add more as i go)
-typedef enum { REQ_URI_LONG, REQ_HEADER_LONG } ERRORS;
+typedef enum {
+  REQ_URI_LONG = 1,     // The URL is longer than the support length
+  REQ_HEADER_LONG,      // A header item or the whole request header is too long
+  REQ_UNSUPPORTED_HTTPV // Unsupported HTTP version
+} ERRORS;
 
 typedef enum {
   KEEP_ALIVE,
   CLOSE_CONNECTION,
 } connection_type;
 
-typedef enum {
-  HTTP_GET,
-  HTTP_HEAD,
-} http_method;
+typedef enum { HTTP_GET, HTTP_HEAD, HTTP_POST } http_method;
 
 struct request_headers { // List of all supported headers
   char userAgent[MAXREQHLEN];
   char host[MAXREQHLEN];
   connection_type connection;
   char acceptEncoding[MAXREQHLEN]; // TODO: make my own gzip lib maybe ?
+  bool is_chunked;
+  ssize_t contentLength;
 };
 
 struct request {

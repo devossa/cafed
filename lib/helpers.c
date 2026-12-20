@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #ifndef _cafed_helpers
@@ -78,20 +79,50 @@ static size_t headers_complete(const char *buf, size_t len) {
   return 0;
 }
 
-static u8 get_http_method_type(char *method) {
+static ERRORS is_supported_http_ver(char *http_ver) {
+  if (strncasecmp(http_ver, "http/", 5) != 0)
+    return -1;
+  if (strncmp(http_ver + 5, "1.1", 3) != 0)
+    return REQ_UNSUPPORTED_HTTPV;
+
+  return 0;
+}
+
+static i8 get_http_method_type(char *method) {
   if (strcmp(method, "GET") == 0)
     return HTTP_GET;
   if (strcmp(method, "HEAD") == 0)
     return HTTP_HEAD;
+  if (strcmp(method, "POST") == 0)
+    return HTTP_POST;
 
   return -1;
 }
 
+ssize_t to_size_t(char *str) {
+  ssize_t sz = 0;
+  for (u8 i = 0; str[i] != '\0'; i++) {
+    if (str[i] < '0' || str[i] > '9') {
+      return -1;
+    }
+    sz = sz * 10 + (str[i] - '0');
+  }
+
+  return sz;
+}
+
 // Returns 0 when success
-int parse_request(char *req, struct request *r) {
+// Doesn't mutate the original `req`
+i8 parse_request(char *req, struct request *r, size_t limit) {
   memset(r, 0, sizeof(struct request));
+  if (limit >= MAXREQLEN) {
+    return REQ_HEADER_LONG;
+  }
   char *reqptr, *subreqptr, req_copy[MAXREQLEN];
-  memcpy(req_copy, req, strlen(req));
+  // This way even if the there's a part of the (or the whole) body in the buff
+  // we don't parse it
+  memcpy(req_copy, req, limit);
+  req_copy[limit] = '\0';
   char *method = strtok_r(req_copy, " ", &reqptr);
   char *path =
       strtok_r(NULL, " ", &reqptr); // TOOD: handle paths longer that MAXPATHLEN
@@ -103,15 +134,22 @@ int parse_request(char *req, struct request *r) {
   }
   char *http_ver =
       strtok_r(NULL, "\r\n", &reqptr); // TODO: make sure this is a "supported"
-                                       // version. idk what that means yet
   r->method = get_http_method_type(method);
-  if (r->method == -1)
+  if (r->method == -1) {
     return -1;
+  }
   snprintf(r->path, sizeof r->path, "%s", path);
   int path_len = strlen(path);
   if (path_len > 1 && path[path_len - 1] == '/')
     r->path[path_len - 1] =
         '\0'; // remove trailing / (TODO: add a trim helper function)
+  // version. idk what that means yet
+  if (http_ver == NULL) {
+    return -1;
+  }
+  i8 httpv_supported = is_supported_http_ver(http_ver);
+  if (httpv_supported != 0)
+    return httpv_supported;
   snprintf(r->http_ver, sizeof r->http_ver, "%s", http_ver);
 
   for (;;) {
@@ -146,6 +184,10 @@ int parse_request(char *req, struct request *r) {
           strcmp(subreqptr, "close") == 0 ? CLOSE_CONNECTION : KEEP_ALIVE;
     } else if (strcmp(name, "Accept-Encoding") == 0) {
       strncpy(r->headers.acceptEncoding, subreqptr, MAXREQHLEN);
+    } else if (strcmp(name, "Transfer-Encoding") == 0) {
+      r->headers.is_chunked = strcmp(subreqptr, "chunked") == 0;
+    } else if (strcmp(name, "Content-Length") == 0) {
+      r->headers.contentLength = to_size_t(subreqptr);
     }
   }
   return 0;
