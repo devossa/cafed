@@ -35,18 +35,18 @@ static void sigpipe_handler(int signum) {
 }
 
 int main(int argc, char **argv) {
-    struct sigaction sa;
-    sa.sa_handler = sigpipe_handler;
-    sigemptyset(&sa.sa_mask);
-    if (sigaction(SIGPIPE, &sa, NULL) == -1) {
-      fprintf(stderr, "Couldn't initiate SIGPIPE handler.");
-    }
-    struct sigaction sc;
-    sc.sa_handler = SIG_IGN;
-    sigemptyset(&sc.sa_mask);
-    if (sigaction(SIGCHLD, &sc, NULL) == -1) {
-      fprintf(stderr, "Couldn't initiate SIGCHLD handler.");
-    }
+  struct sigaction sa;
+  sa.sa_handler = sigpipe_handler;
+  sigemptyset(&sa.sa_mask);
+  if (sigaction(SIGPIPE, &sa, NULL) == -1) {
+    fprintf(stderr, "Couldn't initiate SIGPIPE handler.");
+  }
+  struct sigaction sc;
+  sc.sa_handler = SIG_IGN;
+  sigemptyset(&sc.sa_mask);
+  if (sigaction(SIGCHLD, &sc, NULL) == -1) {
+    fprintf(stderr, "Couldn't initiate SIGCHLD handler.");
+  }
 
   arguments args;
   if (handle_args(argc, argv, &args) == -1) {
@@ -150,7 +150,6 @@ ssize_t read_body(int socket, char *body, ssize_t body_size,
     }
     total_read += recvd;
   }
-  // body[body_size - 1] = '\0';
   printf("total: %zu\n", total_read);
   printf("body: [%s]\n", body);
 
@@ -236,6 +235,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
             }
             goto clean_child;
           } else {
+            printf("r->headers.connection: %d\n", r.headers.connection);
             if (r.method == HTTP_POST && r.headers.contentLength > body_size) {
               body = realloc(body, r.headers.contentLength + 1);
               ssize_t already_read = strlen(req) - start_of_body;
@@ -331,6 +331,8 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
     if (write_log(logstr, LOG_ACCESS) == -1) {
       fprintf(stderr, "Error writing to log");
     }
+    if (!res.should_keep_alive)
+      goto clean_child;
   }
 
 clean_child:
