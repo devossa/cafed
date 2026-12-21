@@ -3,10 +3,12 @@
 
 # ...except files that have an extension
 !*.*
-*.out
-*.log
 
 # ...and directories, so Git still looks inside them
 !*/
 
 !LISENCE
+*.out
+*.log
+__pycache__
+static/ignored
