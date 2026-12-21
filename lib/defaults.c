@@ -12,7 +12,7 @@
 #define MAXPATHLEN 256
 #define MAXARGLEN 64
 #define ROOT "static"
-#define REQTIMEOUT 2 // sec
+#define REQTIMEOUT 20 // sec
 #define LOGSROOT "logs"
 
 #endif

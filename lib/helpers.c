@@ -135,7 +135,7 @@ i8 parse_request(char *req, struct request *r, size_t limit) {
   char *http_ver =
       strtok_r(NULL, "\r\n", &reqptr); // TODO: make sure this is a "supported"
   r->method = get_http_method_type(method);
-  if (r->method == -1) {
+  if ((int)r->method == -1) {
     return -1;
   }
   snprintf(r->path, sizeof r->path, "%s", path);

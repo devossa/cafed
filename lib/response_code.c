@@ -1,6 +1,8 @@
 #ifndef _cafed_response_code
 #define _cafed_response_code 1;
 
+#include <sys/types.h>
+
 struct response_code {
     short code;
     const char *txt;
@@ -80,7 +82,7 @@ static const struct response_code response_codes[] = {
 };
 
 const char *get_code_txt(short code) {
-    for (int i=0; i<sizeof(response_codes)/sizeof(struct response_code); i++) {
+    for (size_t i=0; i<sizeof(response_codes)/sizeof(struct response_code); i++) {
         if (response_codes[i].code == code)
         {return response_codes[i].txt;}
     }

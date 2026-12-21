@@ -28,19 +28,25 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
                      arguments *args);
 
 bool pipe_broken = false;
-static void handler(int signum) {
+static void sigpipe_handler(int signum) {
   /* Take appropriate actions for signal delivery */
   printf("Handling SIGPIPE: %d\n", signum);
   pipe_broken = true;
 }
 
 int main(int argc, char **argv) {
-  struct sigaction sa;
-  sa.sa_handler = handler;
-  sigemptyset(&sa.sa_mask);
-  if (sigaction(SIGPIPE, &sa, NULL) == -1) {
-    fprintf(stderr, "Couldn't initiate signal handler.");
-  }
+    struct sigaction sa;
+    sa.sa_handler = sigpipe_handler;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGPIPE, &sa, NULL) == -1) {
+      fprintf(stderr, "Couldn't initiate SIGPIPE handler.");
+    }
+    struct sigaction sc;
+    sc.sa_handler = SIG_IGN;
+    sigemptyset(&sc.sa_mask);
+    if (sigaction(SIGCHLD, &sc, NULL) == -1) {
+      fprintf(stderr, "Couldn't initiate SIGCHLD handler.");
+    }
 
   arguments args;
   if (handle_args(argc, argv, &args) == -1) {
@@ -231,7 +237,6 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
             goto clean_child;
           } else {
             if (r.method == HTTP_POST && r.headers.contentLength > body_size) {
-              char *body;
               body = realloc(body, r.headers.contentLength + 1);
               ssize_t already_read = strlen(req) - start_of_body;
               memcpy(body, req + start_of_body, already_read);
@@ -289,7 +294,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
     send(socket, head, (size_t)head_len, 0);
     off_t sent = 0;
     if (r.method != HTTP_HEAD && res.status_code == 200) {
-      while (sent < file.size) {
+      while ((size_t)sent < file.size) {
         ssize_t n = sendfile(socket, file.fd, &sent, MAXRESLEN);
         if (n == -1) {
           if (errno == EINTR)
@@ -334,10 +339,10 @@ clean_child:
   close(file.fd);
   close(socket);
 
-  printf("#######%d reqs#########\n"
-         "#######CLOSING#########\n"
-         "/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\n",
-         num_req);
+  // printf("#######%d reqs#########\n"
+  //        "#######CLOSING#########\n"
+  //        "/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\\/\n",
+  //        num_req);
   exit(0);
 }
 
