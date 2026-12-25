@@ -8,6 +8,10 @@ An HTTP/1.1 web server written from scratch in C, as a learning project in syste
 - Learn Linux systems programming hands-on
 - Write C that is correct and robust, and free of leaks and memory errors
 
+## Disclaimer
+
+AI was used to create test files and as a chatbot to ask questions about implementation or general stuff, it never has direct access to this code and has never written a single line in this project.
+
 ## Building
 
 ```sh
@@ -37,10 +41,10 @@ gcc99 main.c -o cafed
 ### Stage 2: Static file server
 
 - [x] Serve files from a root directory
-    - [x] Default value of `static`
-    - [x] Dynamically set the root directory location
+  - [x] Default value of `static`
+  - [x] Dynamically set the root directory location
 - [x] Map URL paths to file paths
-    - [x] `index.html` as a default for directories
+  - [x] `index.html` as a default for directories
 - [x] Set `Content-Type` from the file extension (html, css, js, png, jpg, txt…)
 - [x] Correct status codes: `200`, `400`, `403`, `404`, `405`, `500`
 - [x] Block path traversal (`/../../etc/passwd` must not work)
@@ -50,12 +54,12 @@ gcc99 main.c -o cafed
 
 ### Stage 3: Robustness
 
-- [ ] Limits on request line length, header count and header size (`400` / `413` / `431`)
+- [x] Limits on request line length, header count and header size (`400` / `413` / `431`)
 - [x] Read timeouts, so idle clients can't hang the server
 - [x] Handle `SIGPIPE` and broken connections without crashing
 - [ ] Clean shutdown on Ctrl+C (close sockets, free memory)
 - [x] Access log (client IP, method, path, status, bytes, duration)
-    - [ ] Error log maybe ?
+  - [ ] Error log maybe ?
 - [x] Zero leaks or errors under Valgrind / AddressSanitizer
 
 ### Stage 4: Concurrency
@@ -74,9 +78,9 @@ gcc99 main.c -o cafed
 - [x] `HEAD` requests
 - [x] `POST` with a body read from `Content-Length`
   - [ ] buffering the post body but not using it yet
-- [ ] Chunked transfer encoding
-    - [ ] Receiving
-    - [ ] Sending
+- [x] Chunked transfer encoding
+  - [x] Receiving
+  - [ ] Sending (i'm tired of chunking atp, will come back to it later)
 - [ ] `If-Modified-Since` / `Last-Modified` → `304 Not Modified`
 - [ ] Range requests → `206 Partial Content`
 - [ ] Directory listing when there's no `index.html`
@@ -89,7 +93,7 @@ gcc99 main.c -o cafed
 - [ ] Gzip compression via zlib
 - [ ] TLS via OpenSSL or mbedTLS
 - [x] Zero-copy file serving with `sendfile()`
-    - [ ] Handle `SIGPIPE`
+  - [ ] Handle `SIGPIPE`
 - [ ] Virtual hosts based on the `Host` header
 
 ## Testing

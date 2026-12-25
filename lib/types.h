@@ -19,9 +19,14 @@ typedef int64_t i64;
 
 // ERRORS (should add more as i go)
 typedef enum {
-  REQ_URI_LONG = 1,     // The URL is longer than the support length
-  REQ_HEADER_LONG,      // A header item or the whole request header is too long
-  REQ_UNSUPPORTED_HTTPV // Unsupported HTTP version
+  REQ_URI_LONG = 1, // The URL is longer than the support length
+  REQ_HEADER_LONG,  // A header item or the whole request header is too long
+  REQ_UNSUPPORTED_HTTPV,  // Unsupported HTTP version
+  REQ_UNSUPPORTED_ENCODE, // Unsupported encoding type
+  REQ_CHUNKED_LAST, // RFC 9112 6.3: chunked must be the final transfer coding
+  REQ_CHUNKED_CONTLEN,    // Chunked request and content-length set
+  REQ_UNVALID_CHUNK_SIZE, // Chunk size should a hex value
+  REQ_BODY_LARGE,         // Body too large
 } ERRORS;
 
 typedef enum {

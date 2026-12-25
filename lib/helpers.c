@@ -111,88 +111,6 @@ ssize_t to_size_t(char *str) {
   return sz;
 }
 
-// Returns 0 when success
-// Doesn't mutate the original `req`
-i8 parse_request(char *req, struct request *r, size_t limit) {
-  memset(r, 0, sizeof(struct request));
-  if (limit >= MAXREQLEN) {
-    return REQ_HEADER_LONG;
-  }
-  char *reqptr, *subreqptr, req_copy[MAXREQLEN];
-  // This way even if the there's a part of the (or the whole) body in the buff
-  // we don't parse it
-  memcpy(req_copy, req, limit);
-  req_copy[limit] = '\0';
-  char *method = strtok_r(req_copy, " ", &reqptr);
-  char *path =
-      strtok_r(NULL, " ", &reqptr); // TOOD: handle paths longer that MAXPATHLEN
-  if (method == NULL || path == NULL) {
-    return -1;
-  }
-  if (strlen(path) > MAXPATHLEN - 1) {
-    return REQ_URI_LONG;
-  }
-  char *http_ver =
-      strtok_r(NULL, "\r\n", &reqptr); // TODO: make sure this is a "supported"
-  r->method = get_http_method_type(method);
-  if ((int)r->method == -1) {
-    return -1;
-  }
-  snprintf(r->path, sizeof r->path, "%s", path);
-  int path_len = strlen(path);
-  if (path_len > 1 && path[path_len - 1] == '/')
-    r->path[path_len - 1] =
-        '\0'; // remove trailing / (TODO: add a trim helper function)
-  // version. idk what that means yet
-  if (http_ver == NULL) {
-    return -1;
-  }
-  i8 httpv_supported = is_supported_http_ver(http_ver);
-  if (httpv_supported != 0)
-    return httpv_supported;
-  snprintf(r->http_ver, sizeof r->http_ver, "%s", http_ver);
-
-  for (;;) {
-    char *header = strtok_r(NULL, "\r\n", &reqptr);
-    // int strl = strlen(header);
-    if (header == NULL)
-      break;
-    if (strlen(header) >= MAXREQHLEN) {
-      // TODO: maybe write to warning/info log somewhere
-      continue;
-    }
-    subreqptr = NULL;
-    // This basically puts the ptr to the rest of the char* in subreqptr (and
-    // replaces the delim in header with \0)
-    // I'm glad i decided to try strtok_r instead of writing small custom logic
-    // to avoid having 2 distinct strtok calls
-    char *name = strtok_r(header, ":", &subreqptr);
-
-    if (subreqptr[0] == ' ')
-      subreqptr++; // To remove the leading space
-
-    // Ugly code but i can't think of another way ...yet
-    // usually i'd use switch on the char*
-    // but that's not possible in C
-    // -- i feel like i'm already getting closer to thinking hardware
-    if (strcmp(name, "Host") == 0) {
-      strncpy(r->headers.host, subreqptr, MAXREQHLEN);
-    } else if (strcmp(name, "User-Agent") == 0) {
-      strncpy(r->headers.userAgent, subreqptr, MAXREQHLEN);
-    } else if (strcmp(name, "Connection") == 0) {
-      r->headers.connection =
-          strcmp(subreqptr, "close") == 0 ? CLOSE_CONNECTION : KEEP_ALIVE;
-    } else if (strcmp(name, "Accept-Encoding") == 0) {
-      strncpy(r->headers.acceptEncoding, subreqptr, MAXREQHLEN);
-    } else if (strcmp(name, "Transfer-Encoding") == 0) {
-      r->headers.is_chunked = strcmp(subreqptr, "chunked") == 0;
-    } else if (strcmp(name, "Content-Length") == 0) {
-      r->headers.contentLength = to_size_t(subreqptr);
-    }
-  }
-  return 0;
-}
-
 int build_response_head(char *head, size_t maxlen, struct response_h res) {
   const char *status_code_txt = get_code_txt(res.status_code);
   return snprintf(head, maxlen,
@@ -252,6 +170,28 @@ void *get_in_addr(struct sockaddr *sa) {
     return &(((struct sockaddr_in *)sa)->sin_addr);
   }
   return &(((struct sockaddr_in6 *)sa)->sin6_addr);
+}
+
+ssize_t strtohex(char *str) {
+  char c;
+  u8 i = 0;
+  ssize_t hex = 0;
+  while ((c = str[i]) != '\0') {
+    if ((c == '\r') || (c == '\n'))
+      break;
+
+    if ((c >= '0') & (c <= '9'))
+      hex = hex * 16 + (c - '0');
+    else if ((c >= 'A') & (c <= 'F'))
+      hex = hex * 16 + (c - 'A' + 0xA);
+    else if ((c >= 'a') & (c <= 'f'))
+      hex = hex * 16 + (c - 'a' + 0xA);
+    else
+      return -1;
+    i++;
+  }
+
+  return i == 0 ? -1 : hex;
 }
 
 #endif

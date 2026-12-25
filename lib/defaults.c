@@ -7,7 +7,7 @@
 #define MAXREQHLEN 256
 #define MAXRESLEN (64 << 10) // 64Kb
 #define RESHEADLEN 128
-#define MAXBODYLEN ((ssize_t)64 << 20) // 64Mb
+#define MAXBODYLEN ((ssize_t)16 << 20) // 16Mb
 
 #define MAXPATHLEN 256
 #define MAXARGLEN 64

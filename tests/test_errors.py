@@ -38,7 +38,13 @@ def test_huge_uri_rejected(server):
 def test_path_traversal_is_blocked(server):
     # raw socket on purpose: curl would clean up the ../ before sending
     with server.connect() as c:
-        c.send(build_request("GET", "/../../../../../../etc/passwd", server.host,
-                             {"Connection": "close"}))
+        c.send(
+            build_request(
+                "GET",
+                "/../../../../../../etc/passwd",
+                server.host,
+                {"Connection": "close"},
+            )
+        )
         data, _ = c.read_all()
     assert b"root:" not in data, "server returned /etc/passwd!"
