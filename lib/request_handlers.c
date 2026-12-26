@@ -1,9 +1,13 @@
 #include "defaults.c"
+#include "encodings.c"
 #include "helpers.c"
+#include "utils.c"
+#include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sendfile.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 
@@ -12,6 +16,7 @@
 
 struct handled_req {
   bool success;
+  ERRORS reason;
   char remaining_reqs[MAXREQLEN];
   size_t next_req_size;
 };
@@ -24,7 +29,14 @@ struct body_obj {
   ssize_t already_read;
 };
 
-size_t are_chunks_complete(char *buf, ssize_t body_size, char *parsed_body);
+struct chunk_offset {
+  ssize_t offset;
+  size_t last_chunk_size_pos;
+  ERRORS err;
+};
+
+struct chunk_offset are_chunks_complete(char *buf, ssize_t body_size,
+                                        size_t start_from, char *parsed_body);
 static ssize_t read_body(int socket, struct body_obj *body);
 
 // Returns 0 when success.
@@ -76,7 +88,7 @@ i8 parse_request(char *req, struct request *r, size_t limit) {
       break;
     if (strlen(header) >= MAXREQHLEN) {
       // TODO: maybe write to warning/info log somewhere
-      continue;
+      return REQ_HEADER_LONG;
     }
     subreqptr = NULL;
     // This basically puts the ptr to the rest of the char* in subreqptr (and
@@ -88,7 +100,6 @@ i8 parse_request(char *req, struct request *r, size_t limit) {
     if (subreqptr[0] == ' ')
       subreqptr++; // To remove the leading space
 
-    // if (strcmp(path, "/") == 0)
     // Ugly code but i can't think of another way ...yet
     // usually i'd use switch on the char*
     // but that's not possible in C
@@ -103,10 +114,31 @@ i8 parse_request(char *req, struct request *r, size_t limit) {
     } else if (strcmp(name, "Accept-Encoding") == 0) {
       strncpy(r->headers.acceptEncoding, subreqptr, MAXREQHLEN);
     } else if (strcmp(name, "Transfer-Encoding") == 0) {
-      r->headers.is_chunked = strstr(subreqptr, "chunked") != NULL;
+      char *chunked_pos = strcasestr(subreqptr, "chunked");
+      char *last_comma, *current_comma = subreqptr;
+      do {
+        ssize_t encoding_len = len_until(current_comma, ",", 1);
+        encoding_len =
+            encoding_len >= 0 ? encoding_len : (ssize_t)strlen(current_comma);
+        if (!is_encoding_supported(current_comma, encoding_len))
+          return REQ_UNSUPPORTED_ENCODE;
+
+        last_comma = current_comma;
+        // doesn't really matter in the first iteration
+        current_comma += 1;
+      } while ((current_comma = strstr(current_comma, ",")) != NULL);
+
+      if (chunked_pos != NULL && last_comma - chunked_pos > 0) {
+        return REQ_CHUNKED_LAST;
+      }
+      r->headers.is_chunked = chunked_pos != NULL;
     } else if (strcmp(name, "Content-Length") == 0) {
       r->headers.contentLength = to_size_t(subreqptr);
     }
+  }
+
+  if (r->headers.contentLength > 0 && r->headers.is_chunked) {
+    return REQ_CHUNKED_CONTLEN;
   }
   return 0;
 }
@@ -115,9 +147,11 @@ struct handled_req handle_post_req(int socket, char *req_body, char **body,
                                    ssize_t expected_body_size,
                                    ssize_t already_read) {
   struct handled_req hreq = {
-      .success = false, .next_req_size = 0, .remaining_reqs = {0}};
-  if (already_read + 1 > MAXBODYLEN)
+      .success = false, .reason = 0, .next_req_size = 0, .remaining_reqs = {0}};
+  if (already_read + 1 > MAXBODYLEN) {
+    hreq.reason = REQ_BODY_LARGE;
     return hreq;
+  }
 
   // 1Mb
   bool is_chunked = expected_body_size < 0;
@@ -134,59 +168,108 @@ struct handled_req handle_post_req(int socket, char *req_body, char **body,
                                  .is_chunked = is_chunked,
                                  .already_read = already_read};
   // buf = NULL so that i don't mutate the buf value unless i have the full body
-  if (!are_chunks_complete(buffered_body, body_object.body_size, NULL)) {
+  struct chunk_offset offset =
+      are_chunks_complete(buffered_body, body_object.body_size, 0, NULL);
+  if (offset.offset == 0) {
     // Directly in the `if` instead of storing in a var
     if (read_body(socket, &body_object) <= 0) {
-      free(buffered_body);
-      free(parsed_body);
-      return hreq;
+      hreq.reason = REQ_BODY_LARGE;
+      goto error;
     }
+  } else if (offset.offset == -1) {
+    // NIGGA WAAAT
+    hreq.reason = offset.err;
+    goto error;
   }
 
   if ((size_t)body_object.body_size > buff_size) {
     // TODO: maybe try to allocate only the space needed for the parsed
     // data without the chunk sizes and \r\n\r\n
     parsed_body = realloc(parsed_body, body_object.body_size);
+    printf("reallocating parsed_body to %zd\n", body_object.body_size);
   }
-  size_t offset = body_object.body_size - 1;
-  if (is_chunked)
-    offset =
-        are_chunks_complete(buffered_body, body_object.body_size, parsed_body);
-  else
+  offset.offset = body_object.body_size - 1;
+  offset.err = 0;
+  if (is_chunked) {
+    offset = are_chunks_complete(buffered_body, body_object.body_size, 0,
+                                 parsed_body);
+    if (offset.offset == -1) {
+      printf("WELL WOULD YOU LOOK AT THAT\n");
+      hreq.reason = offset.err;
+      goto error;
+    }
+  } else
     memcpy(parsed_body, buffered_body, body_object.body_size);
-  hreq.success = offset > 0;
-  hreq.next_req_size = strlen(*(body_object.body)) - offset;
-  memcpy(hreq.remaining_reqs, buffered_body + offset, hreq.next_req_size);
+
+  hreq.success = offset.offset > 0;
+  if (hreq.success) {
+    hreq.next_req_size = strlen(*(body_object.body)) - offset.offset;
+    memcpy(hreq.remaining_reqs, buffered_body + offset.offset,
+           hreq.next_req_size);
+    *body = parsed_body;
+    goto success;
+  }
+
+error:
+  free(parsed_body);
+success:
   free(buffered_body);
-  *body = parsed_body;
   return hreq;
 }
 
-size_t are_chunks_complete(char *buf, ssize_t body_size, char *parsed_body) {
-  size_t pos = 0, parsed_pos = 0;
+struct chunk_offset are_chunks_complete(char *buf, ssize_t body_size,
+                                        size_t start_from, char *parsed_body) {
+  size_t pos = start_from, parsed_pos = 0;
   ssize_t chunk_size;
-  char *chunk_size_end; // pointer to \r\n after the chunk_size
+  char *chunk_size_end; // pointer to \r\n (or ;) after the chunk_size
 
-  while (pos < (size_t)body_size &&
-         (chunk_size_end = strstr(buf + pos, "\r\n")) != NULL) {
-    chunk_size = strtohex(buf + pos);
+  struct chunk_offset ret = {
+      .offset = -1,
+      .last_chunk_size_pos = 0,
+      .err = 0,
+  };
+
+  while (pos < (size_t)body_size) {
+    ptrdiff_t ext_len = 0;
+    char *ext = strstr(buf + pos, ";");
+    chunk_size_end = strstr(buf + pos, "\r\n");
+    if (ext != NULL) {
+      // RFC 9112 7.1.1: anything after ';' on the size line must be ignored
+      // Might do smthn with later tho
+      ext_len += chunk_size_end - ext;
+    }
+
+    if (chunk_size_end == NULL)
+      break;
+
+    chunk_size = get_chunk_size(buf + pos);
+
     if (chunk_size == -1) {
       // SOMETHING WENT WRONG (CHUNK SIZE MALFORMED)
-      break;
+      ret.err = REQ_UNVALID_CHUNK_SIZE;
+      return ret;
     }
     if (chunk_size == 0) {
-      return strncmp(chunk_size_end, "\r\n\r\n", 4) == 0
-                 ? (chunk_size_end - buf) + 4
-                 : 0;
-    }
-    parsed_pos += chunk_size;
-    if (parsed_body != NULL) {
-      memcpy(parsed_body + parsed_pos, chunk_size_end + 2, chunk_size);
+      // RFC 9112 7.1.2: header lines may follow the last chunk
+      char *header_lines_end = strstr(chunk_size_end, "\r\n\r\n");
+      ret.offset = header_lines_end != NULL ? (header_lines_end - buf) + 4 : 0;
+      return ret;
     }
 
+    ret.last_chunk_size_pos = pos;
+    // Make sure the body size wouldn't exceed the limit
+    if (parsed_pos + chunk_size > MAXBODYLEN) {
+      ret.err = REQ_BODY_LARGE;
+      return ret;
+    }
+    if (start_from == 0 && parsed_body != NULL) {
+      memcpy(parsed_body + parsed_pos, chunk_size_end + 2, chunk_size);
+    }
+    parsed_pos += chunk_size;
     pos = (chunk_size_end - buf) + 2 + chunk_size + 2;
   }
-  return 0;
+  ret.offset = 0;
+  return ret;
 }
 
 // `body` should be malloc'd and free'd by the caller.
@@ -196,14 +279,16 @@ static ssize_t read_body(int socket, struct body_obj *body) {
   if (body->body_size >= MAXBODYLEN - 1)
     return -1;
 
+  struct chunk_offset co =
+      are_chunks_complete(*(body->body), body->body_size, 0, NULL);
   // +1 for the \0
   ssize_t total_read = body->already_read + 1;
   while (total_read <= body->body_size &&
-         (!body->is_chunked ||
-          !are_chunks_complete(*(body->body), body->body_size, NULL))) {
+         (!body->is_chunked || co.offset == 0)) {
+    if (body->body_size >= MAXBODYLEN - 1)
+      return -1;
     if (total_read == body->body_size) {
       if (!body->is_chunked) {
-
         break;
       }
       *(body->body) = realloc(*(body->body), total_read + body->size_increment);
@@ -221,10 +306,37 @@ static ssize_t read_body(int socket, struct body_obj *body) {
         break;
       }
     }
+    co = are_chunks_complete(*(body->body), body->body_size,
+                             co.last_chunk_size_pos, NULL);
+    if (co.offset == -1)
+      return -1;
+
     total_read += recvd;
   }
 
   return total_read;
+}
+
+ssize_t send_response(int socket, struct request r, struct response_h res,
+                      struct response_file file) {
+  char head[RESHEADLEN];
+  size_t head_len = build_response_head(head, sizeof head, res);
+  send(socket, head, head_len, 0);
+  ssize_t sent = 0;
+  if (r.method != HTTP_HEAD && res.status_code == 200) {
+    while ((size_t)sent < file.size) {
+      ssize_t n = sendfile(socket, file.fd, &sent, MAXRESLEN);
+      if (n == -1) {
+        if (errno == EINTR)
+          continue; // interrupted by a signal, retry
+        perror("sendfile");
+        break;
+      }
+      if (n == 0)
+        break;
+    }
+  }
+  return sent + (ssize_t)head_len;
 }
 
 #endif

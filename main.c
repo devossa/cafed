@@ -145,9 +145,9 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
   struct response_file file;
   memset(&file, 0, sizeof(struct response_file));
   int num_req = 0;
-  char req[MAXREQLEN], req_headers[MAXREQLEN];
+  char req[MAXREQLEN + 1], req_headers[MAXREQLEN + 1];
   char *body = NULL;
-  memset(req, 0, MAXREQLEN);
+  memset(req, 0, MAXREQLEN + 1);
   size_t total_read = 0, start_of_body = 0;
 
   for (;;) {
@@ -168,48 +168,77 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
         printf("BODY RECEIVED... BREAKING %d %d\n", headers_parsed, body_recvd);
         break;
       }
+      ssize_t h_len = len_until(req, "\r\n\r\n", 4);
+      if ((h_len == -1 && strlen(req) >= MAXREQLEN) || h_len >= MAXREQLEN) {
+        send_error(socket, 431, "Unable to parse request");
+        goto clean_child;
+      }
 
-      start_of_body = headers_complete(req, total_read);
-      if (start_of_body > 0) {
-        num_req++;
-        headers_parsed = parse_request(req, &r, start_of_body);
+      if (total_read != 0) {
+        start_of_body = headers_complete(req, total_read);
+        if (start_of_body > 0) {
+          num_req++;
+          headers_parsed = parse_request(req, &r, start_of_body);
 
-        if (headers_parsed != 0) {
-          switch (headers_parsed) {
-          case REQ_URI_LONG:
-            send_error(socket, 414, "URI Too Long");
-            break;
-          case REQ_UNSUPPORTED_HTTPV:
-            send_error(socket, 505, "Unsupported HTTP version");
-            break;
-          case REQ_HEADER_LONG:
-            send_error(socket, 431, "Content too large");
-            break;
-            // Will add more
-          default:
-            send_error(socket, 400, "Unable to parse request");
+          if (headers_parsed != 0) {
+            switch (headers_parsed) {
+            case REQ_URI_LONG:
+              send_error(socket, 414, "URI Too Long");
+              break;
+            case REQ_UNSUPPORTED_HTTPV:
+              send_error(socket, 505, "Unsupported HTTP version");
+              break;
+            case REQ_HEADER_LONG:
+              send_error(socket, 431, "Content too large");
+              break;
+            case REQ_CHUNKED_LAST:
+              send_error(
+                  socket, 400,
+                  "Chunked must be the final transfer coding (RFC 9112 6.3)");
+              break;
+            case REQ_CHUNKED_CONTLEN:
+              send_error(
+                  socket, 400,
+                  "Chunked requests can't have a Content-Length as well");
+              break;
+            case REQ_UNSUPPORTED_ENCODE:
+              send_error(socket, 501, "Unsupported encoding type");
+              break;
+              // Will add more
+            default:
+              send_error(socket, 400, "Unable to parse request");
+            }
+            goto clean_child;
           }
-          goto clean_child;
-        }
-        if (r.method == HTTP_POST && (r.headers.contentLength == -1 ||
-                                      r.headers.contentLength > body_size)) {
-          ssize_t already_read = strlen(req) - start_of_body;
-          struct handled_req handled =
-              handle_post_req(socket, req + start_of_body, &body,
-                              r.headers.contentLength, already_read);
-          if (handled.success) {
-            // because i need later for logs (i'm using strtok :sigh:)
-            memcpy(req_headers, req, MAXREQLEN);
-            memcpy(req, handled.remaining_reqs, handled.next_req_size);
-            memset(req + handled.next_req_size, 0,
-                   MAXREQLEN - handled.next_req_size);
-            total_read = handled.next_req_size;
-            body_recvd = true;
-            req_cleared = true;
+          if (r.method == HTTP_POST && (r.headers.contentLength == -1 ||
+                                        r.headers.contentLength > body_size)) {
+            ssize_t already_read = strlen(req) - start_of_body;
+            struct handled_req handled =
+                handle_post_req(socket, req + start_of_body, &body,
+                                r.headers.contentLength, already_read);
+            if (handled.success) {
+              // because i need later for logs (i'm using strtok :sigh:)
+              memcpy(req_headers, req, MAXREQLEN);
+              memcpy(req, handled.remaining_reqs, handled.next_req_size);
+              memset(req + handled.next_req_size, 0,
+                     MAXREQLEN - handled.next_req_size);
+              total_read = handled.next_req_size;
+              body_recvd = true;
+              req_cleared = true;
+            } else {
+              if (handled.reason == REQ_UNVALID_CHUNK_SIZE) {
+                send_error(socket, 400, "Unvalid chunk size");
+              } else if (handled.reason == REQ_BODY_LARGE) {
+                send_error(socket, 413, "Body size too big");
+              } else {
+                send_error(socket, 400, "Unable to read body");
+              }
+              goto clean_child;
+            }
           }
-        }
 
-        break;
+          break;
+        }
       }
       recvd = recv(socket, req + total_read, MAXREQLEN - total_read, 0);
 
@@ -247,23 +276,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
       fprintf(stdout, "Couldn't load the file: %s\n", r.path);
       res.status_code = 404;
     }
-    char head[RESHEADLEN];
-    int head_len = build_response_head(head, sizeof head, res);
-    send(socket, head, (size_t)head_len, 0);
-    off_t sent = 0;
-    if (r.method != HTTP_HEAD && res.status_code == 200) {
-      while ((size_t)sent < file.size) {
-        ssize_t n = sendfile(socket, file.fd, &sent, MAXRESLEN);
-        if (n == -1) {
-          if (errno == EINTR)
-            continue; // interrupted by a signal, retry
-          perror("sendfile");
-          break;
-        }
-        if (n == 0)
-          break;
-      }
-    }
+    ssize_t total_sent = send_response(socket, r, res, file);
     // Remove already handled request and continue on with the next one
     // (if there's one)
     if (!req_cleared) {
@@ -286,7 +299,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
         .code = res.status_code,
         // strtok mutates the flippin first arg. annoying little func
         .req_header = strtok(req_headers, "\n"),
-        .bytes_sent = sent + head_len,
+        .bytes_sent = total_sent,
         .duration = elapsed_msec(start, end),
     };
     generate_log(logstr, MAXREQLEN, &log_data);

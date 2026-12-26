@@ -73,9 +73,10 @@ int handle_args(int argc, char **argv, arguments *__args) {
 // Returns the position of the first byte after \r\n\r\n
 // Or 0 if the headers aren't completed yet
 static size_t headers_complete(const char *buf, size_t len) {
-  for (size_t i = 0; i + 3 < len; i++)
+  for (size_t i = 0; i + 3 < len; i++) {
     if (memcmp(buf + i, "\r\n\r\n", 4) == 0)
       return i + 4;
+  }
   return 0;
 }
 
@@ -172,12 +173,12 @@ void *get_in_addr(struct sockaddr *sa) {
   return &(((struct sockaddr_in6 *)sa)->sin6_addr);
 }
 
-ssize_t strtohex(char *str) {
+ssize_t get_chunk_size(char *str) {
   char c;
   u8 i = 0;
   ssize_t hex = 0;
   while ((c = str[i]) != '\0') {
-    if ((c == '\r') || (c == '\n'))
+    if ((c == '\r') || (c == '\n') || (c == ';'))
       break;
 
     if ((c >= '0') & (c <= '9'))
