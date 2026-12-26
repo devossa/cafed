@@ -6,7 +6,7 @@
 #ifndef _cafed_encodingsc
 #define _cafed_encodingsc 1
 
-static const char *encoding_types[] = {"chunked", "gzip"};
+static const char *encoding_types[] = {"chunked", "gzip", "deflate"};
 
 bool is_encoding_supported(char *encoding, size_t encoding_len) {
   u8 i = 0;

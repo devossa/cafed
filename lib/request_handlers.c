@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "defaults.c"
 #include "encodings.c"
 #include "helpers.c"
@@ -10,6 +11,7 @@
 #include <sys/sendfile.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <time.h>
 
 #ifndef _cafed_request_handlers
 #define _cafed_request_handlers 1
@@ -134,6 +136,16 @@ i8 parse_request(char *req, struct request *r, size_t limit) {
       r->headers.is_chunked = chunked_pos != NULL;
     } else if (strcmp(name, "Content-Length") == 0) {
       r->headers.contentLength = to_size_t(subreqptr);
+    } else if (strcmp(name, "If-Modified-Since") == 0) {
+      struct tm time_obj;
+      // Handling all 3 expected date formats as per RFC 9110 5.6.7
+      if (strptime(subreqptr, "%a, %d %b %Y %H:%M:%S GMT", &time_obj) != NULL)
+        r->headers.if_modified_since = timegm(&time_obj);
+      else if (strptime(subreqptr, "%a %b %d %H:%M:%S %Y", &time_obj) != NULL)
+        r->headers.if_modified_since = timegm(&time_obj);
+      else if (strptime(subreqptr, "%A, %d-%b-%y %H:%M:%S GMT", &time_obj) !=
+               NULL)
+        r->headers.if_modified_since = timegm(&time_obj);
     }
   }
 
@@ -317,10 +329,16 @@ static ssize_t read_body(int socket, struct body_obj *body) {
   return total_read;
 }
 
+static bool been_updated_since(time_t last_modified, time_t check_time) {
+  return check_time == 0 ? true : last_modified > check_time;
+}
+
 ssize_t send_response(int socket, struct request r, struct response_h res,
                       struct response_file file) {
   char head[RESHEADLEN];
   size_t head_len = build_response_head(head, sizeof head, res);
+  if (r.method == HTTP_HEAD)
+    printf("head [%s]\n", head);
   send(socket, head, head_len, 0);
   ssize_t sent = 0;
   if (r.method != HTTP_HEAD && res.status_code == 200) {

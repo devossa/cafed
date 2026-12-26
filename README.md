@@ -81,7 +81,7 @@ gcc99 main.c -o cafed
 - [x] Chunked transfer encoding
   - [x] Receiving
   - [ ] Sending (i'm tired of chunking atp, will come back to it later)
-- [ ] `If-Modified-Since` / `Last-Modified` → `304 Not Modified`
+- [x] `If-Modified-Since` / `Last-Modified` → `304 Not Modified`
 - [ ] Range requests → `206 Partial Content`
 - [ ] Directory listing when there's no `index.html`
 

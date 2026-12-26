@@ -210,8 +210,10 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
             }
             goto clean_child;
           }
-          if (r.method == HTTP_POST && (r.headers.contentLength == -1 ||
-                                        r.headers.contentLength > body_size)) {
+          printf("r.headers.contentLength: %zd\n", r.headers.contentLength);
+          if (r.method == HTTP_POST &&
+              ((r.headers.contentLength == -1 && r.headers.is_chunked) ||
+               r.headers.contentLength > body_size)) {
             ssize_t already_read = strlen(req) - start_of_body;
             struct handled_req handled =
                 handle_post_req(socket, req + start_of_body, &body,
@@ -270,12 +272,18 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
                              .status_code = 200,
                              .content_type = (char *)get_mime(file.path),
                              .should_keep_alive =
-                                 r.headers.connection != CLOSE_CONNECTION};
+                                 r.headers.connection != CLOSE_CONNECTION,
+                             .last_modified = file.last_modified};
 
     if (file.fd == -1) {
       fprintf(stdout, "Couldn't load the file: %s\n", r.path);
       res.status_code = 404;
+    } else if ((r.method == HTTP_GET || r.method == HTTP_HEAD) &&
+               !been_updated_since(file.last_modified,
+                                   r.headers.if_modified_since)) {
+      res.status_code = 304;
     }
+    printf("status_code:%d\n", res.status_code);
     ssize_t total_sent = send_response(socket, r, res, file);
     // Remove already handled request and continue on with the next one
     // (if there's one)
@@ -298,7 +306,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
         .ip = their_ip,
         .code = res.status_code,
         // strtok mutates the flippin first arg. annoying little func
-        .req_header = strtok(req_headers, "\n"),
+        .req_header = strtok(req_headers, "\r"),
         .bytes_sent = total_sent,
         .duration = elapsed_msec(start, end),
     };

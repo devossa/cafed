@@ -2,6 +2,7 @@
 #include "mime.c"
 #include "response_code.c"
 #include "types.h"
+#include <bits/types/struct_timeval.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <stddef.h>
@@ -11,6 +12,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef _cafed_helpers
@@ -114,19 +116,24 @@ ssize_t to_size_t(char *str) {
 
 int build_response_head(char *head, size_t maxlen, struct response_h res) {
   const char *status_code_txt = get_code_txt(res.status_code);
+  char last_modified_str[40] = {0};
+  struct tm *tm_info = gmtime(&res.last_modified);
+  strftime(last_modified_str, 40, "%a, %d %b %Y %H:%M:%S GMT", tm_info);
   return snprintf(head, maxlen,
                   "HTTP/1.1 %d %s\r\n"
                   "Content-Type: %s\r\n"
                   "Content-Length: %zu\r\n"
+                  "Last-Modified: %s\r\n"
                   "Connection: %s\r\n"
                   "\r\n",
                   res.status_code, status_code_txt, res.content_type,
-                  res.body_size,
+                  res.body_size, last_modified_str,
                   res.should_keep_alive ? "keep-alive" : "close");
 }
 
 struct response_file getFileFromPath(char *path) {
-  struct response_file file = {.fd = -1, .path = "", .size = 0};
+  struct response_file file = {
+      .fd = -1, .path = "", .last_modified = 0, .size = 0};
   if (strlen(path) > MAXPATHLEN) {
     fprintf(stderr, "Path too long: %s\n", path);
     return file;
@@ -163,6 +170,7 @@ struct response_file getFileFromPath(char *path) {
   }
 
   file.size = file_stat.st_size;
+  file.last_modified = file_stat.st_mtime;
   return file;
 }
 

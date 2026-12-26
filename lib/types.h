@@ -43,6 +43,7 @@ struct request_headers { // List of all supported headers
   char acceptEncoding[MAXREQHLEN]; // TODO: make my own gzip lib maybe ?
   bool is_chunked;
   ssize_t contentLength;
+  time_t if_modified_since;
 };
 
 struct request {
@@ -55,6 +56,7 @@ struct request {
 struct response_file {
   int fd;
   size_t size;
+  time_t last_modified;
   char path[MAXPATHLEN];
 };
 
@@ -63,6 +65,7 @@ struct response_h {
   size_t body_size;
   const char *content_type;
   const bool should_keep_alive;
+  time_t last_modified;
 };
 
 typedef struct {
