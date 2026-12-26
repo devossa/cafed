@@ -2,6 +2,7 @@
 #include "defaults.c"
 #include "encodings.c"
 #include "helpers.c"
+#include "response.c"
 #include "utils.c"
 #include <errno.h>
 #include <stddef.h>
@@ -84,6 +85,8 @@ i8 parse_request(char *req, struct request *r, size_t limit) {
 
   // Setting defaults
   r->headers.contentLength = -1;
+  r->headers.rng.start = -1;
+  r->headers.rng.end = -1;
   for (;;) {
     char *header = strtok_r(NULL, "\r\n", &reqptr);
     if (header == NULL)
@@ -136,6 +139,20 @@ i8 parse_request(char *req, struct request *r, size_t limit) {
       r->headers.is_chunked = chunked_pos != NULL;
     } else if (strcmp(name, "Content-Length") == 0) {
       r->headers.contentLength = to_size_t(subreqptr);
+    } else if (strcmp(name, "Range") == 0 && r->method == HTTP_GET) {
+      char *bytes_str = strtok_r(subreqptr, "=", &subreqptr);
+      if (strncmp(bytes_str, "bytes", 5) != 0)
+        continue;
+      r->headers.rng = parse_range(subreqptr);
+      // if (r->headers.rng.start == -1 && r->headers.rng.end == -1)
+      //   return REQ_MALFORMED_RANGE;
+      if (r->headers.rng.end == 0 && r->headers.rng.start != 0)
+        return REQ_MALFORMED_RANGE;
+      else if (r->headers.rng.end > 0 &&
+               r->headers.rng.start > r->headers.rng.end) {
+        r->headers.rng.start = -1;
+        r->headers.rng.end = -1;
+      }
     } else if (strcmp(name, "If-Modified-Since") == 0) {
       struct tm time_obj;
       // Handling all 3 expected date formats as per RFC 9110 5.6.7
@@ -333,17 +350,62 @@ static bool been_updated_since(time_t last_modified, time_t check_time) {
   return check_time == 0 ? true : last_modified > check_time;
 }
 
-ssize_t send_response(int socket, struct request r, struct response_h res,
+ssize_t send_response(int socket, struct request req, struct response_h *res,
                       struct response_file file) {
   char head[RESHEADLEN];
-  size_t head_len = build_response_head(head, sizeof head, res);
-  if (r.method == HTTP_HEAD)
-    printf("head [%s]\n", head);
-  send(socket, head, head_len, 0);
+  size_t to_send = file.size, calculated_start = 0;
+  bool is_changed = false;
   ssize_t sent = 0;
-  if (r.method != HTTP_HEAD && res.status_code == 200) {
-    while ((size_t)sent < file.size) {
-      ssize_t n = sendfile(socket, file.fd, &sent, MAXRESLEN);
+  if (file.size != 0) {
+    if (req.headers.rng.end != -1) {
+      calculated_start = req.headers.rng.start != -1
+                             ? (size_t)req.headers.rng.start
+                         : (size_t)req.headers.rng.end < file.size
+                             ? file.size - req.headers.rng.end
+                             : 0;
+
+      if (calculated_start < file.size) {
+        sent = calculated_start;
+        to_send = MIN(req.headers.rng.end - calculated_start + 1,
+                      file.size - calculated_start);
+        is_changed = true;
+      } else {
+        res->status_code = 416;
+        char extra_headers[255];
+        snprintf(extra_headers, 255, "Content-Range: bytes */%zu", file.size);
+        printf("%zd\n", send_error(socket, 416, extra_headers,
+                                   "Start exceeds the requested file's size."));
+        return -1;
+      }
+    } else if (req.headers.rng.start > 0) {
+      if (req.headers.rng.start >= (ssize_t)file.size) {
+        res->status_code = 416;
+        char extra_headers[255];
+        snprintf(extra_headers, 255, "Content-Range: bytes */%zu\r\n",
+                 file.size);
+        printf("%zd\n", send_error(socket, 416, extra_headers,
+                                   "Start exceeds the requested file's size."));
+        return -1;
+      }
+      calculated_start = req.headers.rng.start;
+      to_send -= req.headers.rng.start;
+      is_changed = true;
+    }
+
+    if (is_changed) {
+      res->content_range.start = calculated_start;
+      res->content_range.end = calculated_start + to_send - 1;
+      res->status_code = 206;
+    }
+  }
+  size_t head_len = build_response_head(head, sizeof head, *res);
+  send(socket, head, head_len, 0);
+  sent = calculated_start;
+
+  if (req.method != HTTP_HEAD && res->status_code >= 200 &&
+      res->status_code <= 299) {
+    while (to_send > 0) {
+      ssize_t n = sendfile(socket, file.fd, &sent, MIN(to_send, MAXRESLEN));
       if (n == -1) {
         if (errno == EINTR)
           continue; // interrupted by a signal, retry
@@ -352,6 +414,9 @@ ssize_t send_response(int socket, struct request r, struct response_h res,
       }
       if (n == 0)
         break;
+
+      to_send -= n;
+      sent += n;
     }
   }
   return sent + (ssize_t)head_len;

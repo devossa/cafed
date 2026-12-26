@@ -102,32 +102,29 @@ static i8 get_http_method_type(char *method) {
   return -1;
 }
 
-ssize_t to_size_t(char *str) {
-  ssize_t sz = 0;
-  for (u8 i = 0; str[i] != '\0'; i++) {
-    if (str[i] < '0' || str[i] > '9') {
-      return -1;
-    }
-    sz = sz * 10 + (str[i] - '0');
-  }
-
-  return sz;
-}
-
 int build_response_head(char *head, size_t maxlen, struct response_h res) {
   const char *status_code_txt = get_code_txt(res.status_code);
   char last_modified_str[40] = {0};
   struct tm *tm_info = gmtime(&res.last_modified);
   strftime(last_modified_str, 40, "%a, %d %b %Y %H:%M:%S GMT", tm_info);
+  char cr[255];
+  size_t sent_size = res.file_size;
+  if (res.status_code == 206) {
+    snprintf(cr, 255, "Content-Range: bytes %zd-%zd/%zu\r\n",
+             res.content_range.start, res.content_range.end, res.file_size);
+    sent_size = (size_t)(res.content_range.end - res.content_range.start + 1);
+  }
   return snprintf(head, maxlen,
                   "HTTP/1.1 %d %s\r\n"
                   "Content-Type: %s\r\n"
                   "Content-Length: %zu\r\n"
-                  "Last-Modified: %s\r\n"
+                  "Last-Modified: %s\r\n" // TODO: Only add this when requested
+                  "Accept-Ranges: bytes\r\n"
+                  "%s"
                   "Connection: %s\r\n"
                   "\r\n",
-                  res.status_code, status_code_txt, res.content_type,
-                  res.body_size, last_modified_str,
+                  res.status_code, status_code_txt, res.content_type, sent_size,
+                  last_modified_str, res.status_code == 206 ? cr : "",
                   res.should_keep_alive ? "keep-alive" : "close");
 }
 

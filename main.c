@@ -170,7 +170,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
       }
       ssize_t h_len = len_until(req, "\r\n\r\n", 4);
       if ((h_len == -1 && strlen(req) >= MAXREQLEN) || h_len >= MAXREQLEN) {
-        send_error(socket, 431, "Unable to parse request");
+        send_error(socket, 431, NULL, "Unable to parse request");
         goto clean_child;
       }
 
@@ -183,34 +183,37 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
           if (headers_parsed != 0) {
             switch (headers_parsed) {
             case REQ_URI_LONG:
-              send_error(socket, 414, "URI Too Long");
+              send_error(socket, 414, NULL, "URI Too Long");
               break;
             case REQ_UNSUPPORTED_HTTPV:
-              send_error(socket, 505, "Unsupported HTTP version");
+              send_error(socket, 505, NULL, "Unsupported HTTP version");
               break;
             case REQ_HEADER_LONG:
-              send_error(socket, 431, "Content too large");
+              send_error(socket, 431, NULL, "Content too large");
               break;
             case REQ_CHUNKED_LAST:
               send_error(
-                  socket, 400,
+                  socket, 400, NULL,
                   "Chunked must be the final transfer coding (RFC 9112 6.3)");
               break;
             case REQ_CHUNKED_CONTLEN:
               send_error(
-                  socket, 400,
+                  socket, 400, NULL,
                   "Chunked requests can't have a Content-Length as well");
               break;
             case REQ_UNSUPPORTED_ENCODE:
-              send_error(socket, 501, "Unsupported encoding type");
+              send_error(socket, 501, NULL, "Unsupported encoding type");
+              break;
+            case REQ_MALFORMED_RANGE:
+              send_error(socket, 416, NULL, "Malformed Range");
               break;
               // Will add more
             default:
-              send_error(socket, 400, "Unable to parse request");
+              send_error(socket, 400, NULL, "Unable to parse request");
             }
             goto clean_child;
           }
-          printf("r.headers.contentLength: %zd\n", r.headers.contentLength);
+
           if (r.method == HTTP_POST &&
               ((r.headers.contentLength == -1 && r.headers.is_chunked) ||
                r.headers.contentLength > body_size)) {
@@ -219,7 +222,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
                 handle_post_req(socket, req + start_of_body, &body,
                                 r.headers.contentLength, already_read);
             if (handled.success) {
-              // because i need later for logs (i'm using strtok :sigh:)
+              // because i need it later for logs (i'm using strtok :sigh:)
               memcpy(req_headers, req, MAXREQLEN);
               memcpy(req, handled.remaining_reqs, handled.next_req_size);
               memset(req + handled.next_req_size, 0,
@@ -229,11 +232,11 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
               req_cleared = true;
             } else {
               if (handled.reason == REQ_UNVALID_CHUNK_SIZE) {
-                send_error(socket, 400, "Unvalid chunk size");
+                send_error(socket, 400, NULL, "Unvalid chunk size");
               } else if (handled.reason == REQ_BODY_LARGE) {
-                send_error(socket, 413, "Body size too big");
+                send_error(socket, 413, NULL, "Body size too big");
               } else {
-                send_error(socket, 400, "Unable to read body");
+                send_error(socket, 400, NULL, "Unable to read body");
               }
               goto clean_child;
             }
@@ -260,7 +263,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
     }
     if (total_read >= sizeof(req)) {
       fprintf(stderr, "Request headers too big\n");
-      send_error(socket, 431, "Request headers too big");
+      send_error(socket, 431, NULL, "Request headers too big");
       goto clean_child;
     }
     // ###################### END OF READING PHASE #############################
@@ -268,7 +271,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
     char full_path[MAXPATHLEN * 2]; // not the best solution imo
     snprintf(full_path, sizeof(full_path), "%s%s", args->root, r.path);
     file = getFileFromPath(full_path);
-    struct response_h res = {.body_size = file.size,
+    struct response_h res = {.file_size = file.size,
                              .status_code = 200,
                              .content_type = (char *)get_mime(file.path),
                              .should_keep_alive =
@@ -283,8 +286,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
                                    r.headers.if_modified_since)) {
       res.status_code = 304;
     }
-    printf("status_code:%d\n", res.status_code);
-    ssize_t total_sent = send_response(socket, r, res, file);
+    ssize_t total_sent = send_response(socket, r, &res, file);
     // Remove already handled request and continue on with the next one
     // (if there's one)
     if (!req_cleared) {
@@ -293,9 +295,6 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
       total_read -= start_of_body;
       memset(req + total_read, 0, MAXREQLEN - total_read);
     }
-    // if (total_read != 0) {
-    //   read_more = true;
-    // }
 
     char logstr[MAXREQLEN];
     if (clock_gettime(CLOCK_MONOTONIC, &end) != 0) {

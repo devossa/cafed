@@ -6,6 +6,7 @@
 #ifndef _cafed_encodingsc
 #define _cafed_encodingsc 1
 
+// TODO: make my own gzip lib maybe ?
 static const char *encoding_types[] = {"chunked", "gzip", "deflate"};
 
 bool is_encoding_supported(char *encoding, size_t encoding_len) {

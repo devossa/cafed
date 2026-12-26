@@ -5,18 +5,23 @@
 #ifndef _cafed_response
 #define _cafed_response 1;
 
-
-ssize_t send_error(int socket_fd, short errCode, const char *errMsg) {
+ssize_t send_error(int socket_fd, short errCode, const char *extra_headers,
+                   const char *errMsg) {
   char head[RESHEADLEN];
-  struct response_h res = {.body_size = strlen(errMsg),
+  int extra_headers_len = extra_headers != NULL ? strlen(extra_headers) : 0;
+  struct response_h res = {.file_size = strlen(errMsg),
                            .status_code = errCode,
                            .content_type = "text/html"};
   int head_len = build_response_head(head, sizeof head, res);
-  char full_response[head_len + strlen(errMsg) + 2];
+  char full_response[head_len + extra_headers_len + strlen(errMsg) + 1];
   strcpy(full_response, head);
-  strcpy(full_response + head_len, errMsg);
-  strcpy(full_response + head_len + strlen(errMsg), "\n");
-  return send(socket_fd, full_response, head_len + strlen(errMsg) + 2, 0);
+  if (extra_headers_len != 0) {
+    strcpy(full_response + head_len - 2, extra_headers);
+    strcpy(full_response + head_len + extra_headers_len - 4, "\r\n\r\n");
+  }
+  strcpy(full_response + head_len + extra_headers_len, errMsg);
+  return send(socket_fd, full_response,
+              head_len + strlen(errMsg) + extra_headers_len, 0);
 }
 
 #endif

@@ -27,6 +27,7 @@ typedef enum {
   REQ_CHUNKED_CONTLEN,    // Chunked request and content-length set
   REQ_UNVALID_CHUNK_SIZE, // Chunk size should a hex value
   REQ_BODY_LARGE,         // Body too large
+  REQ_MALFORMED_RANGE,    // Range header doesn't have the correct shape
 } ERRORS;
 
 typedef enum {
@@ -36,14 +37,20 @@ typedef enum {
 
 typedef enum { HTTP_GET, HTTP_HEAD, HTTP_POST } http_method;
 
+struct range {
+  ssize_t start;
+  ssize_t end;
+};
+
 struct request_headers { // List of all supported headers
   char userAgent[MAXREQHLEN];
   char host[MAXREQHLEN];
   connection_type connection;
-  char acceptEncoding[MAXREQHLEN]; // TODO: make my own gzip lib maybe ?
+  char acceptEncoding[MAXREQHLEN];
   bool is_chunked;
   ssize_t contentLength;
   time_t if_modified_since;
+  struct range rng;
 };
 
 struct request {
@@ -62,7 +69,8 @@ struct response_file {
 
 struct response_h {
   short status_code;
-  size_t body_size;
+  size_t file_size;
+  struct range content_range;
   const char *content_type;
   const bool should_keep_alive;
   time_t last_modified;
