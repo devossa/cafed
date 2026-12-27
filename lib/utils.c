@@ -94,7 +94,7 @@ i8 walk_dir(char path[256], struct dir_child **children, i8 initial_size) {
   while (num < SCHAR_MAX && (child = readdir(directory)) != NULL) {
     if (strcmp(child->d_name, ".") == 0) // wouldn't work on parent
       continue;
-    if (strcmp(child->d_name, "..") == 0 && strcmp(path, "./static/") == 0)
+    if (strcmp(child->d_name, "..") == 0 && strcmp(path, "./www/") == 0)
       continue;
     if ((num + 1) % initial_size == 0) {
       struct dir_child *success = realloc(

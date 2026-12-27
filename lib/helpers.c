@@ -213,7 +213,7 @@ ssize_t build_dir_index(char *path, char **html) {
   tags_len = 0;
   size_t link_len = (1 << 10);
   char relative_path[256];
-  strcpy(relative_path, path + strlen("./static"));
+  strcpy(relative_path, path + strlen("./www"));
   char *links = NULL;
   for (i8 i = 0; i < total; i++) {
     char line[link_len];
