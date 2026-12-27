@@ -19,8 +19,13 @@ typedef int64_t i64;
 
 // ERRORS (should add more as i go)
 typedef enum {
-  REQ_URI_LONG = 1, // The URL is longer than the support length
-  REQ_HEADER_LONG,  // A header item or the whole request header is too long
+  REQ_URI_LONG = 1,     // The URL is longer than the support length
+  REQ_HEADER_LONG,      // A header item or the whole request header is too long
+  REQ_PATH_LONG,        // The path is too long
+  REQ_UNSUPPORTED_PATH, // Unsupported path
+  REQ_PATH_DIR,         // The requested path is a directory
+  REQ_PATH_NDIR,        // The requested path is not a directory
+  REQ_FILE_ERR,         // Couldn't open the file/dir
   REQ_UNSUPPORTED_HTTPV,  // Unsupported HTTP version
   REQ_UNSUPPORTED_ENCODE, // Unsupported encoding type
   REQ_CHUNKED_LAST, // RFC 9112 6.3: chunked must be the final transfer coding
@@ -65,6 +70,7 @@ struct response_file {
   size_t size;
   time_t last_modified;
   char path[MAXPATHLEN];
+  ERRORS reason;
 };
 
 struct response_h {
@@ -80,5 +86,10 @@ typedef struct {
   char port[6];
   char root[MAXPATHLEN];
 } arguments;
+
+struct dir_child {
+  char name[256];
+  bool is_dir;
+};
 
 #endif

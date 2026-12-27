@@ -2,6 +2,7 @@
 #include "mime.c"
 #include "response_code.c"
 #include "types.h"
+#include "utils.c"
 #include <bits/types/struct_timeval.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -130,45 +131,112 @@ int build_response_head(char *head, size_t maxlen, struct response_h res) {
 
 struct response_file getFileFromPath(char *path) {
   struct response_file file = {
-      .fd = -1, .path = "", .last_modified = 0, .size = 0};
+      .fd = -1, .path = "", .last_modified = 0, .size = 0, .reason = 0};
   if (strlen(path) > MAXPATHLEN) {
     fprintf(stderr, "Path too long: %s\n", path);
+    file.reason = REQ_PATH_LONG;
     return file;
   }
 
   if (strstr(path, "..") != NULL) {
     fprintf(stderr, "../ not supported: %s\n", path);
+    file.reason = REQ_UNSUPPORTED_PATH;
     return file;
   }
 
   strcpy(file.path, path);
 
   file.fd = open(file.path, O_RDONLY);
-  if (file.fd == -1)
+  if (file.fd == -1) {
+    file.reason = REQ_FILE_ERR;
     return file;
+  }
   struct stat file_stat;
   fstat(file.fd, &file_stat);
 
   if (S_ISDIR(file_stat.st_mode)) {
-    char index[MAXPATHLEN]; // TODO: make sure it doesn't overflow
-    int pathlen = strlen(path);
-    if (path[pathlen - 1] == '/') {
-      path[pathlen - 1] = '\0';
-      pathlen--;
-    }
-    strcpy(index, path);
-    strcpy(index + strlen(path), "/index.html");
-    return getFileFromPath(index);
+    file.reason = REQ_PATH_DIR;
+    file.fd = -1;
+    return file;
   }
   if (!S_ISREG(file_stat.st_mode)) {
     file.fd = -1;
     file.size = 0;
+    file.reason = REQ_FILE_ERR;
     return file;
   }
 
   file.size = file_stat.st_size;
   file.last_modified = file_stat.st_mtime;
   return file;
+}
+
+ssize_t build_dir_index(char *path, char **html) {
+  if (strlen(path) > MAXPATHLEN) {
+    fprintf(stderr, "Path too long: %s\n", path);
+    return -1;
+  }
+
+  if (strstr(path, "..") != NULL) {
+    fprintf(stderr, "../ not supported: %s\n", path);
+    return -1;
+  }
+
+  int fd = open(path, O_RDONLY);
+  if (fd == -1) {
+    return -1;
+  }
+  struct stat file_stat;
+  fstat(fd, &file_stat);
+
+  if (!S_ISDIR(file_stat.st_mode)) {
+    return -1;
+  }
+  ssize_t tags_len = -1;
+  struct dir_child *children = malloc(sizeof(struct dir_child) * 5);
+  ssize_t loaded = load_file("./boilerplate/folder_view.html", html);
+  if (loaded == -1)
+    goto cleanup;
+  i8 total = walk_dir(path, &children, 5);
+  if (total == -1)
+    goto cleanup;
+
+  sort_dirents(children, total);
+
+  ssize_t new_size =
+      buf_replace(html, loaded, "{%folder_name%}", "aha !", 5, 0);
+  if (new_size == -1)
+    goto cleanup;
+  // <a href=\"%1$s/%2$s%3$c\">%1$s/%2$s%3$c</a>
+  // 1$s  => 256
+  // 1$s  => 256 (x2)
+  tags_len = 0;
+  size_t link_len = (1 << 10);
+  char relative_path[256];
+  strcpy(relative_path, path + strlen("./static"));
+  char *links = NULL;
+  for (i8 i = 0; i < total; i++) {
+    char line[link_len];
+    memset(line, 0, link_len);
+    int written_len =
+        snprintf(line, link_len, "<a href=\"%1$s%4$s%2$s\">%2$s%3$s</a><br/>",
+                 relative_path, children[i].name, children[i].is_dir ? "/" : "",
+                 strcmp(relative_path, "/") != 0 ? "/" : "");
+
+    links = realloc(links, sizeof(char) * (tags_len + written_len));
+    if (links == NULL)
+      return -1;
+    strncpy(links + tags_len, line, written_len);
+    tags_len += written_len;
+  }
+  new_size = buf_replace(html, new_size, "{%body%}", links, tags_len, 1);
+  if (new_size == -1)
+    goto cleanup;
+
+cleanup:
+  free(children);
+  free(links);
+  return new_size;
 }
 
 void *get_in_addr(struct sockaddr *sa) {

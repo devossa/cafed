@@ -354,8 +354,23 @@ ssize_t send_response(int socket, struct request req, struct response_h *res,
                       struct response_file file) {
   char head[RESHEADLEN];
   size_t to_send = file.size, calculated_start = 0;
-  bool is_changed = false;
+  bool is_changed = false,
+       is_dir = file.fd == -1 && file.reason == REQ_PATH_DIR;
   ssize_t sent = 0;
+  if (file.fd == -1) {
+    switch (file.reason) {
+    case REQ_PATH_DIR: // will be handled bellow
+      break;
+    default:
+      fprintf(stdout, "Couldn't load the file: %s\n", req.path);
+      res->status_code = 404;
+      break;
+    }
+  } else if ((req.method == HTTP_GET || req.method == HTTP_HEAD) &&
+             !been_updated_since(file.last_modified,
+                                 req.headers.if_modified_since)) {
+    res->status_code = 304;
+  }
   if (file.size != 0) {
     if (req.headers.rng.end != -1) {
       calculated_start = req.headers.rng.start != -1
@@ -398,25 +413,48 @@ ssize_t send_response(int socket, struct request req, struct response_h *res,
       res->status_code = 206;
     }
   }
-  size_t head_len = build_response_head(head, sizeof head, *res);
-  send(socket, head, head_len, 0);
-  sent = calculated_start;
 
-  if (req.method != HTTP_HEAD && res->status_code >= 200 &&
-      res->status_code <= 299) {
-    while (to_send > 0) {
-      ssize_t n = sendfile(socket, file.fd, &sent, MIN(to_send, MAXRESLEN));
-      if (n == -1) {
-        if (errno == EINTR)
-          continue; // interrupted by a signal, retry
-        perror("sendfile");
-        break;
+  size_t head_len;
+  if (is_dir) {
+    char *html = NULL;
+    ssize_t total = build_dir_index(file.path, &html);
+    if (total == -1) {
+      res->status_code = 400;
+      res->file_size =
+          send_error(socket, 400, NULL, "Smthn went wrong my dude.");
+      // free(html);
+      return res->file_size;
+    }
+
+    res->content_type = "text/html; charset=utf-8";
+    res->file_size = (size_t)total;
+    head_len = build_response_head(head, sizeof head, *res);
+    send(socket, head, head_len, 0);
+    send(socket, html, total, 0);
+    free(html);
+  } else {
+    head_len = build_response_head(head, sizeof head, *res);
+    send(socket, head, head_len, 0);
+    sent = calculated_start;
+
+    if ((req.method != HTTP_HEAD && res->status_code >= 200 &&
+         res->status_code <= 299) ||
+        is_dir) {
+      while (to_send > 0) {
+
+        ssize_t n = sendfile(socket, file.fd, &sent, MIN(to_send, MAXRESLEN));
+        if (n == -1) {
+          if (errno == EINTR)
+            continue; // interrupted by a signal, retry
+          perror("sendfile");
+          break;
+        }
+        if (n == 0)
+          break;
+
+        to_send -= n;
+        sent += n;
       }
-      if (n == 0)
-        break;
-
-      to_send -= n;
-      sent += n;
     }
   }
   return sent + (ssize_t)head_len;

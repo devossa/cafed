@@ -278,14 +278,6 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
                                  r.headers.connection != CLOSE_CONNECTION,
                              .last_modified = file.last_modified};
 
-    if (file.fd == -1) {
-      fprintf(stdout, "Couldn't load the file: %s\n", r.path);
-      res.status_code = 404;
-    } else if ((r.method == HTTP_GET || r.method == HTTP_HEAD) &&
-               !been_updated_since(file.last_modified,
-                                   r.headers.if_modified_since)) {
-      res.status_code = 304;
-    }
     ssize_t total_sent = send_response(socket, r, &res, file);
     // Remove already handled request and continue on with the next one
     // (if there's one)

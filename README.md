@@ -83,7 +83,7 @@ gcc99 main.c -o cafed
   - [ ] Sending (i'm tired of chunking atp, will come back to it later)
 - [x] `If-Modified-Since` / `Last-Modified` → `304 Not Modified`
 - [x] Range requests → `206 Partial Content`
-- [ ] Directory listing when there's no `index.html`
+- [x] Directory listing when there's no `index.html`
 
 ### Stage 6: Stretch goals
 

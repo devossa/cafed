@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Index of {%folder_name%}</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f7f9;
+        --card: #ffffff;
+        --text: #1f2430;
+        --border: #dfe3ea;
+        --link: #1d5fd1;
+        --hover: #eaf1fd;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14171c;
+          --card: #1c2027;
+          --text: #d8dce4;
+          --border: #2e343e;
+          --link: #7fb0ff;
+          --hover: #263145;
+        }
+      }
+      body {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 2rem 1rem;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, sans-serif;
+      }
+      h1 {
+        margin: 0 0 1rem;
+        font-size: 1.4rem;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      hr {
+        display: none;
+      }
+      pre {
+        margin: 0;
+        padding: 1rem;
+        overflow-x: auto;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font:
+          0.9rem/1.8 ui-monospace,
+          Consolas,
+          monospace;
+      }
+      a {
+        padding: 0.15rem 0.3rem;
+        border-radius: 4px;
+        color: var(--link);
+        text-decoration: none;
+      }
+      a:hover,
+      a:focus-visible {
+        background: var(--hover);
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Index of {%folder_name%}</h1>
+    <hr />
+    <pre>{%body%}</pre>
+    <hr />
+  </body>
+</html>
