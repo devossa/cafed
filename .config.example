@@ -1,0 +1,3 @@
+lines that aren't `KEY=value` are ignored
+PORT = 6969 # this comment will be ignored
+ROOT = ./www

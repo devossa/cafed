@@ -275,7 +275,7 @@ struct chunk_offset are_chunks_complete(char *buf, ssize_t body_size,
 
     if (chunk_size == -1) {
       // SOMETHING WENT WRONG (CHUNK SIZE MALFORMED)
-      ret.err = REQ_UNVALID_CHUNK_SIZE;
+      ret.err = REQ_INVALID_CHUNK_SIZE;
       return ret;
     }
     if (chunk_size == 0) {

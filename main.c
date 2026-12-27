@@ -1,8 +1,10 @@
-#include <asm-generic/errno.h>
 #define _GNU_SOURCE
+#include <asm-generic/errno.h>
 // #define _POSIX_C_SOURCE 200809L
 
+#include "lib/config.c"
 #include "lib/defaults.c"
+#include "lib/globals.c"
 #include "lib/helpers.c"
 #include "lib/logging.c"
 #include "lib/request_handlers.c"
@@ -48,12 +50,18 @@ int main(int argc, char **argv) {
   if (sigaction(SIGCHLD, &sc, NULL) == -1) {
     fprintf(stderr, "Couldn't initiate SIGCHLD handler.");
   }
-
-  arguments args;
-  if (handle_args(argc, argv, &args) == -1) {
+  i8 args_handled = handle_args(argc, argv, &args);
+  if (args_handled != 0) {
+    switch (args_handled) {
+    case CFG_ROOT_INVALID:
+      fprintf(stderr, "Invalid root directory.");
+      break;
+    default:
+      fprintf(stderr, "Couldn't parse the config file.");
+      break;
+    }
     exit(1);
   }
-  printf("%s %s\n", args.root, args.port);
 
   if (init_logs() == -1) {
     fprintf(stderr, "Couldn't initialize log files.");
@@ -99,6 +107,7 @@ int main(int argc, char **argv) {
   struct sockaddr_in *ipv4 = (struct sockaddr_in *)servinfo->ai_addr;
   inet_ntop(AF_INET, &(ipv4->sin_addr), ipaddress, INET_ADDRSTRLEN);
   printf("started listening on: %s:%s\n", ipaddress, args.port);
+  printf("root directory: %s\n", args.root);
   freeaddrinfo(servinfo); // not used anymore
 
   for (;;) {
@@ -231,7 +240,7 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
               body_recvd = true;
               req_cleared = true;
             } else {
-              if (handled.reason == REQ_UNVALID_CHUNK_SIZE) {
+              if (handled.reason == REQ_INVALID_CHUNK_SIZE) {
                 send_error(socket, 400, NULL, "Unvalid chunk size");
               } else if (handled.reason == REQ_BODY_LARGE) {
                 send_error(socket, 413, NULL, "Body size too big");

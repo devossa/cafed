@@ -15,7 +15,7 @@ typedef int32_t i32;
 typedef uint64_t u64;
 typedef int64_t i64;
 
-#define MIN(a, b) (a) < (b) ? (a) : (b)
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
 
 // ERRORS (should add more as i go)
 typedef enum {
@@ -28,11 +28,14 @@ typedef enum {
   REQ_FILE_ERR,         // Couldn't open the file/dir
   REQ_UNSUPPORTED_HTTPV,  // Unsupported HTTP version
   REQ_UNSUPPORTED_ENCODE, // Unsupported encoding type
-  REQ_CHUNKED_LAST, // RFC 9112 6.3: chunked must be the final transfer coding
+  REQ_CHUNKED_LAST,       // chunked must be the final transfer coding
   REQ_CHUNKED_CONTLEN,    // Chunked request and content-length set
-  REQ_UNVALID_CHUNK_SIZE, // Chunk size should a hex value
+  REQ_INVALID_CHUNK_SIZE, // Chunk size should a hex value
   REQ_BODY_LARGE,         // Body too large
   REQ_MALFORMED_RANGE,    // Range header doesn't have the correct shape
+  CFG_LINE_LONG,          // Config file line too long
+  CFG_LINE_INVALID,       // Config line doesn't follow: key=value
+  CFG_ROOT_INVALID,       // Root path is not an accessible directory
 } ERRORS;
 
 typedef enum {

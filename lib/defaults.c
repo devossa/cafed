@@ -1,7 +1,6 @@
 #ifndef _cafed_defaultsc
 #define _cafed_defaultsc
 
-#define PORT "6969"
 #define BACKLOG 2
 #define MAXREQLEN (16 << 10)
 #define MAXREQHLEN 256
@@ -11,7 +10,6 @@
 
 #define MAXPATHLEN 256
 #define MAXARGLEN 64
-#define ROOT "static"
 #define REQTIMEOUT 10 // sec
 #define LOGSROOT "logs"
 

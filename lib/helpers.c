@@ -1,4 +1,5 @@
 #include "defaults.c"
+#include "globals.c"
 #include "mime.c"
 #include "response_code.c"
 #include "types.h"
@@ -18,60 +19,6 @@
 
 #ifndef _cafed_helpers
 #define _cafed_helpers 1
-
-int valid_port(char *port) {
-  for (int i = 0; port[i] != 0; i++) {
-    if (port[i] < '0' || port[1] > '9')
-      return 0;
-  }
-
-  return atoi(port) < (0x1 << 16);
-}
-
-int valid_path(char *path) {
-  struct stat buf;
-  return stat(path, &buf);
-}
-
-int handle_args(int argc, char **argv, arguments *__args) {
-  strcpy(__args->port, PORT);
-  strcpy(__args->root, ROOT);
-
-  if (argc < 2)
-    return 0;
-
-  char arg[MAXARGLEN];
-  argv++; // skip the executable itself
-  while (*argv != NULL) {
-    strcpy(arg, *argv);
-    argv++;
-    if (arg[0] != '-' || strlen(arg) > 2) {
-      fprintf(stderr, "Undefined argument %s", arg);
-      return -1;
-    }
-
-    switch (arg[1]) {
-    case 'p':
-      if (*argv == NULL || !valid_port(*argv)) {
-        fprintf(stderr, "Unable to parse value for port %s\n", *argv);
-        return -1;
-      }
-      strcpy(__args->port, *argv);
-      argv++;
-      break;
-    case 'r':
-      if (*argv == NULL || valid_path(*argv) == -1) {
-        fprintf(stderr, "Unable to parse value for root dir %s\n", *argv);
-        return -1;
-      }
-      strcpy(__args->root, *argv);
-      argv++;
-      break;
-    }
-  }
-
-  return 0;
-}
 
 // Returns the position of the first byte after \r\n\r\n
 // Or 0 if the headers aren't completed yet
@@ -213,7 +160,7 @@ ssize_t build_dir_index(char *path, char **html) {
   tags_len = 0;
   size_t link_len = (1 << 10);
   char relative_path[256];
-  strcpy(relative_path, path + strlen("./www"));
+  strcpy(relative_path, path + strlen(args.root));
   char *links = NULL;
   for (i8 i = 0; i < total; i++) {
     char line[link_len];

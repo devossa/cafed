@@ -1,3 +1,4 @@
+#include "globals.c"
 #include "types.h"
 #include <dirent.h>
 #include <fcntl.h>
@@ -43,6 +44,35 @@ ssize_t to_size_t(char *str) {
   }
 
   return i == 0 ? -1 : sz;
+}
+
+ssize_t trim_left_char(char *str, size_t len) {
+  size_t i = 0;
+  while (i < len && str[i] != '\0' && str[i] == ' ')
+    i++;
+
+  if (i < len && i != 0 && str[i] != '\0') {
+    memmove(str, str + i, len - i);
+    memset(str + len - i, 0, i);
+    return len - i;
+  }
+  return len;
+}
+
+ssize_t trim_right_char(char *str, size_t len) {
+  size_t i = len - 1;
+  while (i > 0 && str[i] == ' ')
+    i--;
+
+  if (i < len - 1)
+    memset(str + i + 1, 0, len - i);
+
+  return i + 1;
+}
+
+ssize_t trim_char(char *str, size_t len) {
+  ssize_t l = trim_left_char(str, len);
+  return trim_right_char(str, l);
 }
 
 // Returns a `struct range` based on `char *__range`
@@ -94,7 +124,7 @@ i8 walk_dir(char path[256], struct dir_child **children, i8 initial_size) {
   while (num < SCHAR_MAX && (child = readdir(directory)) != NULL) {
     if (strcmp(child->d_name, ".") == 0) // wouldn't work on parent
       continue;
-    if (strcmp(child->d_name, "..") == 0 && strcmp(path, "./www/") == 0)
+    if (strcmp(child->d_name, "..") == 0 && strcmp(path, args.root) == 0)
       continue;
     if ((num + 1) % initial_size == 0) {
       struct dir_child *success = realloc(
@@ -136,14 +166,17 @@ ssize_t load_file(const char *path, char **buf) {
   while (total_read < file_stat.st_size) {
     ssize_t it_read = read(fd, tmp + total_read, file_stat.st_size);
     if (it_read == -1) {
-      free(tmp);
-      return -1;
+      total_read = -1;
+      goto clean;
     }
 
     memcpy(*buf + total_read, tmp, it_read);
     total_read += it_read;
   }
+
+clean:
   free(tmp);
+  close(fd);
   return total_read;
 }
 

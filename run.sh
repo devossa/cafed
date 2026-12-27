@@ -3,4 +3,4 @@
 set -e
 clear
 gcc -std=c99 -Wall -Werror -Wwrite-strings -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer main.c -o cafed
-exec ./cafed -p 6969 -r ./www
+exec ./cafed -c ./.config
