@@ -26,6 +26,11 @@ gcc99 main.c -o cafed
 ./cafed
 ```
 
+## Test coverage
+
+All test files are written in python (by an LLM) and are grouped in the `tests` folder
+![Last execution of the tests](docs/images/tests.png)
+
 ## Roadmap
 
 -- This road map was generated with the help of an LLM
