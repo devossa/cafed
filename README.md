@@ -92,7 +92,7 @@ All test files are written in python (by an LLM) and are grouped in the `tests` 
 
 ### Stage 6: Stretch goals
 
-- [ ] Config file (port, root, logging, worker count)
+- [x] Config file (port, root, logging, worker count)
 - [ ] Reverse proxy mode (forward requests to a backend)
 - [ ] CGI or FastCGI support
 - [ ] Gzip compression via zlib
