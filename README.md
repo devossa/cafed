@@ -98,7 +98,7 @@ All test files are written in python (by an LLM) and are grouped in the `tests` 
 - [ ] Gzip compression via zlib
 - [ ] TLS via OpenSSL or mbedTLS
 - [x] Zero-copy file serving with `sendfile()`
-  - [ ] Handle `SIGPIPE`
+  - [x] Handle `SIGPIPE`
 - [ ] Virtual hosts based on the `Host` header
 
 ## Testing

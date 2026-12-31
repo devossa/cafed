@@ -46,6 +46,7 @@ ssize_t to_size_t(char *str) {
   return i == 0 ? -1 : sz;
 }
 
+// `*str` should dynamically allocated
 ssize_t trim_left_char(char *str, size_t len) {
   size_t i = 0;
   while (i < len && str[i] != '\0' && str[i] == ' ')
@@ -59,9 +60,12 @@ ssize_t trim_left_char(char *str, size_t len) {
   return len;
 }
 
-ssize_t trim_right_char(char *str, size_t len) {
+// `*str` should dynamically allocated
+ssize_t trim_right_char(char *str, size_t len, char needle) {
   size_t i = len - 1;
-  while (i > 0 && str[i] == ' ')
+  if (needle == 0)
+    needle = ' ';
+  while (i > 0 && str[i] == needle)
     i--;
 
   if (i < len - 1)
@@ -70,9 +74,10 @@ ssize_t trim_right_char(char *str, size_t len) {
   return i + 1;
 }
 
+// `*str` should dynamically allocated
 ssize_t trim_char(char *str, size_t len) {
   ssize_t l = trim_left_char(str, len);
-  return trim_right_char(str, l);
+  return trim_right_char(str, l, 0);
 }
 
 // Returns a `struct range` based on `char *__range`

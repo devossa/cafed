@@ -72,8 +72,7 @@ i8 parse_request(char *req, struct request *r, size_t limit) {
   snprintf(r->path, sizeof r->path, "%s", path);
   int path_len = strlen(path);
   if (path_len > 1 && path[path_len - 1] == '/')
-    r->path[path_len - 1] =
-        '\0'; // remove trailing / (TODO: add a trim helper function)
+    r->path[path_len - 1] = '\0'; // remove trailing /
   // version. idk what that means yet
   if (http_ver == NULL) {
     return -1;
@@ -199,6 +198,7 @@ struct handled_req handle_post_req(int socket, char *req_body, char **body,
   // buf = NULL so that i don't mutate the buf value unless i have the full body
   struct chunk_offset offset =
       are_chunks_complete(buffered_body, body_object.body_size, 0, NULL);
+
   if (offset.offset == 0) {
     // Directly in the `if` instead of storing in a var
     if (read_body(socket, &body_object) <= 0) {
@@ -223,7 +223,6 @@ struct handled_req handle_post_req(int socket, char *req_body, char **body,
     offset = are_chunks_complete(buffered_body, body_object.body_size, 0,
                                  parsed_body);
     if (offset.offset == -1) {
-      printf("WELL WOULD YOU LOOK AT THAT\n");
       hreq.reason = offset.err;
       goto error;
     }
@@ -246,6 +245,10 @@ success:
   return hreq;
 }
 
+// Parses `*buf` and return `struct chunk_offset`.
+// when the the chunks are complete, it returns the size of the chunked data
+// (with the chunks meta data) and copies the parsed and cleaned data
+// to `parsed_body` if it's not `NULL`
 struct chunk_offset are_chunks_complete(char *buf, ssize_t body_size,
                                         size_t start_from, char *parsed_body) {
   size_t pos = start_from, parsed_pos = 0;

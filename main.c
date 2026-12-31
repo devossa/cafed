@@ -174,7 +174,6 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
     // needs a better condition
     while (true) {
       if (headers_parsed || body_recvd) {
-        printf("BODY RECEIVED... BREAKING %d %d\n", headers_parsed, body_recvd);
         break;
       }
       ssize_t h_len = len_until(req, "\r\n\r\n", 4);
@@ -276,7 +275,6 @@ int child_handle_req(int socket, struct sockaddr_storage *incoming,
       goto clean_child;
     }
     // ###################### END OF READING PHASE #############################
-    putchar('\n');
     char full_path[MAXPATHLEN * 2]; // not the best solution imo
     snprintf(full_path, sizeof(full_path), "%s%s", args->root, r.path);
     file = getFileFromPath(full_path);
